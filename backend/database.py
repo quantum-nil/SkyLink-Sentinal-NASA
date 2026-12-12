@@ -1,0 +1,179 @@
+import os
+from datetime import datetime, timezone
+from sqlalchemy import (
+    create_engine,
+    Column,
+    Integer,
+    Float,
+    String,
+    Boolean,
+    Text,
+)
+from sqlalchemy.orm import declarative_base, sessionmaker
+from dotenv import load_dotenv
+
+load_dotenv()
+
+DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./skylink.db")
+
+engine = create_engine(
+    DATABASE_URL,
+    connect_args={"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {},
+)
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+Base = declarative_base()
+
+
+def utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+class SatelliteRecord(Base):
+    __tablename__ = "satellites"
+
+    norad_id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(128), nullable=False)
+    tle_line1 = Column(String(100), nullable=False)
+    tle_line2 = Column(String(100), nullable=False)
+    tle_epoch = Column(String(64), nullable=True)
+    fetched_at = Column(String(64), nullable=False)
+    orbital_regime = Column(String(32), default="LEO")
+    active = Column(Boolean, default=True)
+
+
+class ObservationRecord(Base):
+    __tablename__ = "observations"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    norad_id = Column(Integer, index=True, nullable=False)
+    satellite_name = Column(String(128), nullable=False)
+    timestamp = Column(String(64), index=True, nullable=False)
+    azimuth = Column(Float, nullable=False)
+    elevation = Column(Float, nullable=False)
+    distance_km = Column(Float, nullable=False)
+    subpoint_lat = Column(Float, nullable=True)
+    subpoint_lon = Column(Float, nullable=True)
+    altitude_km = Column(Float, nullable=True)
+    visible = Column(Boolean, nullable=False)
+    data_source = Column(String(64), default="CELESTRAK_SKYFIELD")
+    is_simulated = Column(Boolean, default=False)
+
+
+class MotorEventRecord(Base):
+    __tablename__ = "motor_events"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    timestamp = Column(String(64), index=True, nullable=False)
+    commanded_az = Column(Float, nullable=False)
+    commanded_el = Column(Float, nullable=False)
+    measured_az = Column(Float, nullable=True)
+    measured_el = Column(Float, nullable=True)
+    servo_az = Column(Integer, nullable=True)
+    servo_el = Column(Integer, nullable=True)
+    limit1 = Column(Boolean, default=False)
+    limit2 = Column(Boolean, default=False)
+    connected = Column(Boolean, default=False)
+    status = Column(String(32), default="DISCONNECTED")
+    data_source = Column(String(64), default="ESP32_SENSOR")
+    is_simulated = Column(Boolean, default=False)
+
+
+class WeatherEventRecord(Base):
+    __tablename__ = "weather_events"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    timestamp = Column(String(64), index=True, nullable=False)
+    rainfall_mm_h = Column(Float, nullable=False)
+    frequency_ghz = Column(Float, nullable=False)
+    elevation_deg = Column(Float, nullable=False)
+    link_margin_db = Column(Float, nullable=False)
+    attenuation_db = Column(Float, nullable=True)
+    remaining_margin_db = Column(Float, nullable=True)
+    risk = Column(String(32), nullable=False)
+    model_name = Column(String(64), default="ITU-R P.618-13 / P.838-3")
+    data_source = Column(String(64), default="ITU_P618_MODEL")
+    is_simulated = Column(Boolean, default=False)
+
+
+class FaultEventRecord(Base):
+    __tablename__ = "fault_events"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    timestamp = Column(String(64), index=True, nullable=False)
+    cause = Column(String(64), nullable=False)
+    severity = Column(String(32), nullable=False)
+    explanation = Column(Text, nullable=False)
+    recommendation = Column(Text, nullable=False)
+    pointing_error_deg = Column(Float, nullable=True)
+    weather_risk = Column(String(32), nullable=True)
+    actuator_status = Column(String(32), nullable=True)
+    link_quality = Column(String(32), nullable=True)
+    acknowledged = Column(Boolean, default=False)
+    acknowledged_at = Column(String(64), nullable=True)
+    data_source = Column(String(64), default="FAULT_RULE_ENGINE")
+    is_simulated = Column(Boolean, default=False)
+
+
+class SystemEventRecord(Base):
+    __tablename__ = "system_events"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    event_id = Column(String(64), unique=True, index=True, nullable=False)
+    timestamp = Column(String(64), index=True, nullable=False)
+    event_type = Column(String(64), index=True, nullable=False)
+    input_values = Column(Text, nullable=True)
+    output_values = Column(Text, nullable=True)
+    diagnosis = Column(String(128), nullable=True)
+    severity = Column(String(32), default="INFO")
+    description = Column(Text, nullable=False)
+    data_source = Column(String(64), nullable=False)
+    is_simulated = Column(Boolean, default=False)
+
+
+class StationConfigRecord(Base):
+    __tablename__ = "station_config"
+
+    id = Column(Integer, primary_key=True, default=1)
+    station_name = Column(String(128), default="SkyLink Ground Station 01")
+    latitude = Column(Float, default=22.5726)
+    longitude = Column(Float, default=88.3639)
+    elevation_m = Column(Float, default=10.0)
+    esp32_ip = Column(String(64), default="")
+    az_offset_deg = Column(Float, default=0.0)
+    el_offset_deg = Column(Float, default=0.0)
+    last_calibrated_at = Column(String(64), nullable=True)
+    default_frequency_ghz = Column(Float, default=2.2)
+    default_link_margin_db = Column(Float, default=12.0)
+    auto_tracking_enabled = Column(Boolean, default=True)
+    updated_at = Column(String(64), nullable=False)
+
+
+def init_db():
+    Base.metadata.create_all(bind=engine)
+    db = SessionLocal()
+    try:
+        cfg = db.query(StationConfigRecord).filter(StationConfigRecord.id == 1).first()
+        if not cfg:
+            cfg = StationConfigRecord(
+                id=1,
+                station_name=os.getenv("STATION_NAME", "SkyLink Ground Station 01"),
+                latitude=float(os.getenv("STATION_LATITUDE", "22.5726")),
+                longitude=float(os.getenv("STATION_LONGITUDE", "88.3639")),
+                elevation_m=float(os.getenv("STATION_ELEVATION_M", "10.0")),
+                esp32_ip=os.getenv("ESP32_IP", ""),
+                default_frequency_ghz=float(os.getenv("DEFAULT_FREQUENCY_GHZ", "2.2")),
+                default_link_margin_db=float(os.getenv("DEFAULT_LINK_MARGIN_DB", "12.0")),
+                updated_at=utc_now_iso(),
+            )
+            db.add(cfg)
+            db.commit()
+    finally:
+        db.close()
+
+
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()

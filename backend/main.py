@@ -1,0 +1,724 @@
+import csv
+import io
+import json
+import uuid
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from typing import Optional
+
+import requests
+from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
+from sqlalchemy.orm import Session
+
+from database import (
+    FaultEventRecord,
+    MotorEventRecord,
+    ObservationRecord,
+    SatelliteRecord,
+    StationConfigRecord,
+    SystemEventRecord,
+    WeatherEventRecord,
+    get_db,
+    init_db,
+    utc_now_iso,
+)
+from diagnosis import diagnose_link
+from models import (
+    AntennaMoveRequest,
+    AntennaMoveResponse,
+    AntennaStatusResponse,
+    DiagnosisResponse,
+    DiagnosisRunRequest,
+    PassesResponse,
+    SatellitePositionResponse,
+    StationConfigUpdate,
+    WeatherAnalyzeRequest,
+    WeatherAnalyzeResponse,
+)
+from satellite import DEFAULT_SATELLITES, calculate_position, calculate_upcoming_passes
+from weather import calculate_weather_risk, fetch_live_open_meteo_rain
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db()
+    yield
+
+
+app = FastAPI(
+    title="SkyLink Sentinel API",
+    description="Satellite Ground Station Reliability, Orbit Tracking, ITU-R P.618 Weather Intelligence & Fault Diagnosis API",
+    version="1.0.0",
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000", "*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Runtime state (no fabricated sensor values)
+_runtime_state = {
+    "tracking_active": False,
+    "active_norad_id": 25544,
+    "last_commanded_az": None,
+    "last_commanded_el": None,
+    "last_esp32_telemetry": None,
+}
+
+
+def _get_config(db: Session) -> StationConfigRecord:
+    cfg = db.query(StationConfigRecord).filter(StationConfigRecord.id == 1).first()
+    if not cfg:
+        init_db()
+        cfg = db.query(StationConfigRecord).filter(StationConfigRecord.id == 1).first()
+    return cfg
+
+
+def _log_system_event(
+    db: Session,
+    event_type: str,
+    description: str,
+    data_source: str,
+    severity: str = "INFO",
+    diagnosis: Optional[str] = None,
+    input_values: Optional[dict] = None,
+    output_values: Optional[dict] = None,
+    is_simulated: bool = False,
+) -> str:
+    event_id = f"EVT-{uuid.uuid4().hex[:10].upper()}"
+    rec = SystemEventRecord(
+        event_id=event_id,
+        timestamp=utc_now_iso(),
+        event_type=event_type,
+        input_values=json.dumps(input_values) if input_values is not None else None,
+        output_values=json.dumps(output_values) if output_values is not None else None,
+        diagnosis=diagnosis,
+        severity=severity,
+        description=description,
+        data_source=data_source,
+        is_simulated=is_simulated,
+    )
+    db.add(rec)
+    db.commit()
+    return event_id
+
+
+def sky_to_servo(azimuth_deg: float, elevation_deg: float, az_offset: float = 0.0, el_offset: float = 0.0) -> tuple[int, int]:
+    """Map sky azimuth (0-360) and elevation (0-90) to safe mechanical servo angles."""
+    servo_az = 10.0 + (azimuth_deg % 360.0) * (160.0 / 360.0) + az_offset
+    servo_el = 15.0 + max(0.0, min(90.0, elevation_deg)) * (85.0 / 90.0) + el_offset
+    servo_az_clamped = int(round(max(10.0, min(170.0, servo_az))))
+    servo_el_clamped = int(round(max(15.0, min(100.0, servo_el))))
+    return servo_az_clamped, servo_el_clamped
+
+
+@app.get("/")
+def home(db: Session = Depends(get_db)):
+    cfg = _get_config(db)
+    return {
+        "service": "SkyLink Sentinel",
+        "status": "ONLINE",
+        "station_name": cfg.station_name,
+        "station_lat": cfg.latitude,
+        "station_lon": cfg.longitude,
+        "esp32_configured": bool(cfg.esp32_ip),
+        "timestamp": utc_now_iso(),
+    }
+
+
+@app.get("/api/satellites")
+def list_satellites(db: Session = Depends(get_db)):
+    cached = {s.norad_id: s for s in db.query(SatelliteRecord).all()}
+    result = []
+    seen = set()
+    for item in DEFAULT_SATELLITES:
+        nid = item["norad_id"]
+        seen.add(nid)
+        rec = cached.get(nid)
+        result.append(
+            {
+                "norad_id": nid,
+                "name": rec.name if rec else item["name"],
+                "orbital_regime": item["orbital_regime"],
+                "tle_epoch": rec.tle_epoch if rec else None,
+                "cached": rec is not None,
+            }
+        )
+    for nid, rec in cached.items():
+        if nid not in seen:
+            result.append(
+                {
+                    "norad_id": nid,
+                    "name": rec.name,
+                    "orbital_regime": rec.orbital_regime,
+                    "tle_epoch": rec.tle_epoch,
+                    "cached": True,
+                }
+            )
+    return {"satellites": result}
+
+
+@app.get("/api/satellite/{norad_id}", response_model=SatellitePositionResponse)
+def get_satellite_position(
+    norad_id: int,
+    record: bool = Query(False, description="Record observation into SQLite"),
+    force_refresh: bool = Query(False, description="Force TLE refresh from CelesTrak"),
+    db: Session = Depends(get_db),
+):
+    cfg = _get_config(db)
+    try:
+        pos = calculate_position(
+            db,
+            norad_id=norad_id,
+            latitude=cfg.latitude,
+            longitude=cfg.longitude,
+            elevation_m=cfg.elevation_m,
+            force_refresh=force_refresh,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Failed to compute satellite position: {exc}")
+
+    if record:
+        obs = ObservationRecord(
+            norad_id=pos["norad_id"],
+            satellite_name=pos["satellite"],
+            timestamp=pos["timestamp"],
+            azimuth=pos["azimuth"],
+            elevation=pos["elevation"],
+            distance_km=pos["distance_km"],
+            subpoint_lat=pos["subpoint_lat"],
+            subpoint_lon=pos["subpoint_lon"],
+            altitude_km=pos["altitude_km"],
+            visible=pos["visible"],
+            data_source=pos["data_source"],
+            is_simulated=False,
+        )
+        db.add(obs)
+        db.commit()
+
+    return pos
+
+
+@app.get("/api/passes/{norad_id}", response_model=PassesResponse)
+def get_satellite_passes(
+    norad_id: int,
+    hours: int = Query(24, ge=1, le=72),
+    min_el: float = Query(5.0, ge=0.0, le=60.0),
+    force_refresh: bool = Query(False),
+    db: Session = Depends(get_db),
+):
+    cfg = _get_config(db)
+    try:
+        return calculate_upcoming_passes(
+            db,
+            norad_id=norad_id,
+            latitude=cfg.latitude,
+            longitude=cfg.longitude,
+            elevation_m=cfg.elevation_m,
+            hours_ahead=hours,
+            min_elevation_deg=min_el,
+            force_refresh=force_refresh,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Failed to compute passes: {exc}")
+
+
+@app.get("/api/tracking/state")
+def get_tracking_state(db: Session = Depends(get_db)):
+    cfg = _get_config(db)
+    return {
+        "tracking_active": _runtime_state["tracking_active"],
+        "active_norad_id": _runtime_state["active_norad_id"],
+        "auto_tracking_enabled": cfg.auto_tracking_enabled,
+        "last_commanded_az": _runtime_state["last_commanded_az"],
+        "last_commanded_el": _runtime_state["last_commanded_el"],
+    }
+
+
+@app.post("/api/tracking/start")
+def start_tracking(norad_id: int = Query(...), db: Session = Depends(get_db)):
+    cfg = _get_config(db)
+    if not cfg.auto_tracking_enabled:
+        raise HTTPException(status_code=409, detail="Auto-tracking is disabled by safety interlock. Re-enable in Fault Intelligence or Settings.")
+
+    pos = calculate_position(db, norad_id, cfg.latitude, cfg.longitude, cfg.elevation_m)
+    if not pos["visible"]:
+        raise HTTPException(status_code=400, detail=f"Satellite {pos['satellite']} is below local horizon (El {pos['elevation']}°). Cannot start tracking.")
+
+    _runtime_state["tracking_active"] = True
+    _runtime_state["active_norad_id"] = norad_id
+    _log_system_event(
+        db,
+        event_type="SAT_PASS",
+        description=f"Started tracking {pos['satellite']} (NORAD {norad_id}) at Az {pos['azimuth']}°, El {pos['elevation']}°.",
+        data_source="CELESTRAK_SKYFIELD",
+        input_values={"norad_id": norad_id},
+        output_values={"azimuth": pos["azimuth"], "elevation": pos["elevation"]},
+    )
+    return {"tracking_active": True, "active_norad_id": norad_id, "position": pos}
+
+
+@app.post("/api/tracking/stop")
+def stop_tracking(db: Session = Depends(get_db)):
+    nid = _runtime_state["active_norad_id"]
+    _runtime_state["tracking_active"] = False
+    _log_system_event(
+        db,
+        event_type="TRACKING",
+        description=f"Stopped tracking NORAD {nid}.",
+        data_source="SYSTEM",
+        input_values={"norad_id": nid},
+    )
+    return {"tracking_active": False, "active_norad_id": nid}
+
+
+@app.post("/api/antenna/move", response_model=AntennaMoveResponse)
+def move_antenna(req: AntennaMoveRequest, db: Session = Depends(get_db)):
+    cfg = _get_config(db)
+    if not cfg.auto_tracking_enabled:
+        raise HTTPException(status_code=409, detail="Hardware movement blocked: auto-tracking safety interlock is active.")
+    if req.el <= 0 and not req.bypass_horizon_check:
+        raise HTTPException(status_code=400, detail="Refusing to command antenna below horizon (El <= 0°).")
+
+    servo_az, servo_el = sky_to_servo(req.az, req.el, cfg.az_offset_deg, cfg.el_offset_deg)
+    _runtime_state["last_commanded_az"] = round(req.az, 2)
+    _runtime_state["last_commanded_el"] = round(req.el, 2)
+    now_iso = utc_now_iso()
+
+    esp_ip = (cfg.esp32_ip or "").strip()
+    connected = False
+    status = "DISCONNECTED"
+    message = "ESP32 IP not configured. Waiting for prototype hardware connection."
+    data_source = "NO_HARDWARE"
+
+    if esp_ip:
+        try:
+            resp = requests.get(
+                f"http://{esp_ip}/move",
+                params={"az": servo_az, "el": servo_el},
+                timeout=2.5,
+            )
+            resp.raise_for_status()
+            connected = True
+            status = "OK"
+            message = f"Commanded ESP32 ({esp_ip}) to Servo Az={servo_az}°, El={servo_el}°."
+            data_source = "ESP32_HARDWARE"
+        except Exception as exc:
+            connected = False
+            status = "DISCONNECTED"
+            message = f"ESP32 unreachable at {esp_ip}: {exc}"
+            data_source = "ESP32_TIMEOUT"
+
+    motor_rec = MotorEventRecord(
+        timestamp=now_iso,
+        commanded_az=round(req.az, 2),
+        commanded_el=round(req.el, 2),
+        measured_az=None,
+        measured_el=None,
+        servo_az=servo_az,
+        servo_el=servo_el,
+        limit1=False,
+        limit2=False,
+        connected=connected,
+        status=status,
+        data_source=data_source,
+        is_simulated=False,
+    )
+    db.add(motor_rec)
+    db.commit()
+
+    _log_system_event(
+        db,
+        event_type="MOTOR_MOVE",
+        description=message,
+        data_source=data_source,
+        severity="INFO" if connected else "WARNING",
+        input_values={"sky_az": req.az, "sky_el": req.el},
+        output_values={"servo_az": servo_az, "servo_el": servo_el, "connected": connected},
+    )
+
+    return {
+        "commanded_az": round(req.az, 2),
+        "commanded_el": round(req.el, 2),
+        "servo_az": servo_az,
+        "servo_el": servo_el,
+        "connected": connected,
+        "status": status,
+        "message": message,
+        "timestamp": now_iso,
+        "data_source": data_source,
+    }
+
+
+@app.get("/api/antenna/status", response_model=AntennaStatusResponse)
+def get_antenna_status(db: Session = Depends(get_db)):
+    cfg = _get_config(db)
+    now_iso = utc_now_iso()
+    esp_ip = (cfg.esp32_ip or "").strip()
+
+    if esp_ip:
+        try:
+            resp = requests.get(f"http://{esp_ip}/status", timeout=2.0)
+            resp.raise_for_status()
+            hw = resp.json()
+            measured_az = hw.get("currentAz")
+            measured_el = hw.get("currentEl")
+            limit1 = bool(hw.get("limit1", False))
+            limit2 = bool(hw.get("limit2", False))
+            fw = hw.get("firmware", "skylink-esp32-v1")
+            az_status = "FAULT" if limit1 else "OK"
+            el_status = "FAULT" if limit2 else "OK"
+            return {
+                "commanded_az": _runtime_state["last_commanded_az"],
+                "commanded_el": _runtime_state["last_commanded_el"],
+                "measured_az": measured_az,
+                "measured_el": measured_el,
+                "limit1": limit1,
+                "limit2": limit2,
+                "connected": True,
+                "motor_az_status": az_status,
+                "motor_el_status": el_status,
+                "esp32_ip": esp_ip,
+                "firmware_version": fw,
+                "calibration_az_offset": cfg.az_offset_deg,
+                "calibration_el_offset": cfg.el_offset_deg,
+                "last_calibrated_at": cfg.last_calibrated_at,
+                "auto_tracking_enabled": cfg.auto_tracking_enabled,
+                "timestamp": now_iso,
+                "data_source": "ESP32_SENSOR",
+                "is_simulated": False,
+                "message": "Live telemetry from ESP32 hardware.",
+            }
+        except Exception as exc:
+            msg = f"ESP32 unreachable at {esp_ip} ({exc}). Waiting for prototype sensors."
+    else:
+        msg = "ESP32 IP not configured. Waiting for prototype hardware sensors."
+
+    return {
+        "commanded_az": _runtime_state["last_commanded_az"],
+        "commanded_el": _runtime_state["last_commanded_el"],
+        "measured_az": None,
+        "measured_el": None,
+        "limit1": None,
+        "limit2": None,
+        "connected": False,
+        "motor_az_status": "DISCONNECTED",
+        "motor_el_status": "DISCONNECTED",
+        "esp32_ip": esp_ip,
+        "firmware_version": None,
+        "calibration_az_offset": cfg.az_offset_deg,
+        "calibration_el_offset": cfg.el_offset_deg,
+        "last_calibrated_at": cfg.last_calibrated_at,
+        "auto_tracking_enabled": cfg.auto_tracking_enabled,
+        "timestamp": now_iso,
+        "data_source": "WAITING_FOR_SENSORS",
+        "is_simulated": False,
+        "message": msg,
+    }
+
+
+@app.post("/api/antenna/calibrate")
+def calibrate_antenna(az_offset_deg: float = Query(0.0), el_offset_deg: float = Query(0.0), db: Session = Depends(get_db)):
+    cfg = _get_config(db)
+    cfg.az_offset_deg = round(az_offset_deg, 2)
+    cfg.el_offset_deg = round(el_offset_deg, 2)
+    cfg.last_calibrated_at = utc_now_iso()
+    cfg.updated_at = utc_now_iso()
+    db.commit()
+    _log_system_event(
+        db,
+        event_type="CALIBRATION",
+        description=f"Updated mechanical calibration offsets: Az={cfg.az_offset_deg}°, El={cfg.el_offset_deg}°.",
+        data_source="USER_CONFIG",
+        input_values={"az_offset_deg": cfg.az_offset_deg, "el_offset_deg": cfg.el_offset_deg},
+    )
+    return {"az_offset_deg": cfg.az_offset_deg, "el_offset_deg": cfg.el_offset_deg, "last_calibrated_at": cfg.last_calibrated_at}
+
+
+@app.post("/api/antenna/emergency-stop")
+def emergency_stop(db: Session = Depends(get_db)):
+    cfg = _get_config(db)
+    cfg.auto_tracking_enabled = False
+    cfg.updated_at = utc_now_iso()
+    db.commit()
+    _runtime_state["tracking_active"] = False
+    _log_system_event(
+        db,
+        event_type="RECOVERY",
+        severity="CRITICAL",
+        description="Emergency Stop triggered: Auto-tracking disabled and hardware movement locked.",
+        data_source="OPERATOR_ACTION",
+    )
+    return {"auto_tracking_enabled": False, "tracking_active": False, "timestamp": utc_now_iso()}
+
+
+@app.post("/api/weather/analyze", response_model=WeatherAnalyzeResponse)
+def analyze_weather(req: WeatherAnalyzeRequest, db: Session = Depends(get_db)):
+    cfg = _get_config(db)
+    res = calculate_weather_risk(
+        rain_mm_h=req.rain_mm_h,
+        frequency_ghz=req.frequency_ghz,
+        elevation_deg=req.elevation_deg,
+        station_lat=cfg.latitude,
+        station_elevation_m=cfg.elevation_m,
+        link_margin_db=req.link_margin_db,
+        polarization=req.polarization,
+        data_source=req.data_source,
+    )
+
+    wx_rec = WeatherEventRecord(
+        timestamp=res["timestamp"],
+        rainfall_mm_h=res["rainfall_mm_h"],
+        frequency_ghz=res["frequency_ghz"],
+        elevation_deg=res["elevation_deg"],
+        link_margin_db=res["link_margin_db"],
+        attenuation_db=res["attenuation_db"],
+        remaining_margin_db=res["remaining_margin_db"],
+        risk=res["risk"],
+        model_name=res["model_name"],
+        data_source=res["data_source"],
+        is_simulated=False,
+    )
+    db.add(wx_rec)
+    db.commit()
+
+    _log_system_event(
+        db,
+        event_type="WEATHER_CALC",
+        severity="HIGH" if res["risk"] == "HIGH" else ("WARNING" if res["risk"] == "MEDIUM" else "INFO"),
+        description=res["explanation"],
+        data_source=res["data_source"],
+        input_values={"rain_mm_h": req.rain_mm_h, "frequency_ghz": req.frequency_ghz, "elevation_deg": req.elevation_deg},
+        output_values={"attenuation_db": res["attenuation_db"], "risk": res["risk"]},
+    )
+    return res
+
+
+@app.get("/api/weather/live")
+def get_live_weather(db: Session = Depends(get_db)):
+    cfg = _get_config(db)
+    try:
+        return fetch_live_open_meteo_rain(cfg.latitude, cfg.longitude)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Failed to fetch live Open-Meteo weather: {exc}")
+
+
+@app.post("/api/diagnosis/run", response_model=DiagnosisResponse)
+def run_diagnosis(req: DiagnosisRunRequest, db: Session = Depends(get_db)):
+    res = diagnose_link(
+        target_az=req.target_az,
+        actual_az=req.actual_az,
+        target_el=req.target_el,
+        actual_el=req.actual_el,
+        weather_risk=req.weather_risk,
+        attenuation_db=req.attenuation_db,
+        actuator_status=req.actuator_status,
+        link_quality=req.link_quality,
+        is_test_injection=req.is_test_injection,
+    )
+
+    fault_rec = FaultEventRecord(
+        timestamp=res["timestamp"],
+        cause=res["cause"],
+        severity=res["severity"],
+        explanation=res["explanation"],
+        recommendation=res["recommendation"],
+        pointing_error_deg=res["evaluated_inputs"].get("pointing_error_deg"),
+        weather_risk=res["evaluated_inputs"].get("weather_risk"),
+        actuator_status=res["evaluated_inputs"].get("actuator_status"),
+        link_quality=res["evaluated_inputs"].get("link_quality"),
+        acknowledged=False,
+        data_source=res["data_source"],
+        is_simulated=res["is_simulated"],
+    )
+    db.add(fault_rec)
+    db.commit()
+    db.refresh(fault_rec)
+    res["id"] = fault_rec.id
+
+    _log_system_event(
+        db,
+        event_type="FAULT_DIAGNOSIS",
+        severity=res["severity"],
+        diagnosis=res["cause"],
+        description=res["explanation"],
+        data_source=res["data_source"],
+        input_values=res["evaluated_inputs"],
+        output_values={"cause": res["cause"], "severity": res["severity"]},
+        is_simulated=res["is_simulated"],
+    )
+    return res
+
+
+@app.post("/api/diagnosis/{fault_id}/acknowledge")
+def acknowledge_fault(fault_id: int, db: Session = Depends(get_db)):
+    rec = db.query(FaultEventRecord).filter(FaultEventRecord.id == fault_id).first()
+    if not rec:
+        raise HTTPException(status_code=404, detail="Fault record not found")
+    rec.acknowledged = True
+    rec.acknowledged_at = utc_now_iso()
+    db.commit()
+    _log_system_event(
+        db,
+        event_type="RECOVERY",
+        severity="INFO",
+        diagnosis=rec.cause,
+        description=f"Operator acknowledged fault #{fault_id} ({rec.cause}).",
+        data_source="OPERATOR_ACTION",
+    )
+    return {"id": fault_id, "acknowledged": True, "acknowledged_at": rec.acknowledged_at}
+
+
+@app.get("/api/diagnosis/history")
+def get_diagnosis_history(limit: int = Query(25, ge=1, le=200), db: Session = Depends(get_db)):
+    rows = db.query(FaultEventRecord).order_by(FaultEventRecord.id.desc()).limit(limit).all()
+    return {
+        "faults": [
+            {
+                "id": r.id,
+                "timestamp": r.timestamp,
+                "cause": r.cause,
+                "severity": r.severity,
+                "explanation": r.explanation,
+                "recommendation": r.recommendation,
+                "pointing_error_deg": r.pointing_error_deg,
+                "weather_risk": r.weather_risk,
+                "actuator_status": r.actuator_status,
+                "link_quality": r.link_quality,
+                "acknowledged": r.acknowledged,
+                "acknowledged_at": r.acknowledged_at,
+                "data_source": r.data_source,
+                "is_simulated": r.is_simulated,
+            }
+            for r in rows
+        ]
+    }
+
+
+@app.get("/api/events")
+def get_events(
+    event_type: Optional[str] = Query(None),
+    severity: Optional[str] = Query(None),
+    limit: int = Query(100, ge=1, le=1000),
+    db: Session = Depends(get_db),
+):
+    query = db.query(SystemEventRecord)
+    if event_type and event_type != "ALL":
+        query = query.filter(SystemEventRecord.event_type == event_type)
+    if severity and severity != "ALL":
+        query = query.filter(SystemEventRecord.severity == severity)
+    rows = query.order_by(SystemEventRecord.id.desc()).limit(limit).all()
+    return {
+        "events": [
+            {
+                "id": r.id,
+                "event_id": r.event_id,
+                "timestamp": r.timestamp,
+                "event_type": r.event_type,
+                "severity": r.severity,
+                "diagnosis": r.diagnosis,
+                "description": r.description,
+                "input_values": json.loads(r.input_values) if r.input_values else None,
+                "output_values": json.loads(r.output_values) if r.output_values else None,
+                "data_source": r.data_source,
+                "is_simulated": r.is_simulated,
+            }
+            for r in rows
+        ]
+    }
+
+
+@app.get("/api/events/export")
+def export_events_csv(
+    event_type: Optional[str] = Query(None),
+    severity: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+):
+    query = db.query(SystemEventRecord)
+    if event_type and event_type != "ALL":
+        query = query.filter(SystemEventRecord.event_type == event_type)
+    if severity and severity != "ALL":
+        query = query.filter(SystemEventRecord.severity == severity)
+    rows = query.order_by(SystemEventRecord.id.desc()).all()
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(
+        [
+            "event_id",
+            "timestamp_utc",
+            "event_type",
+            "severity",
+            "diagnosis",
+            "description",
+            "data_source",
+            "is_simulated",
+            "input_values",
+            "output_values",
+        ]
+    )
+    for r in rows:
+        writer.writerow(
+            [
+                r.event_id,
+                r.timestamp,
+                r.event_type,
+                r.severity,
+                r.diagnosis or "",
+                r.description,
+                r.data_source,
+                r.is_simulated,
+                r.input_values or "",
+                r.output_values or "",
+            ]
+        )
+
+    buf.seek(0)
+    filename = f"skylink_operations_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%SZ')}.csv"
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@app.get("/api/config")
+def get_config(db: Session = Depends(get_db)):
+    cfg = _get_config(db)
+    return {
+        "station_name": cfg.station_name,
+        "latitude": cfg.latitude,
+        "longitude": cfg.longitude,
+        "elevation_m": cfg.elevation_m,
+        "esp32_ip": cfg.esp32_ip,
+        "az_offset_deg": cfg.az_offset_deg,
+        "el_offset_deg": cfg.el_offset_deg,
+        "last_calibrated_at": cfg.last_calibrated_at,
+        "default_frequency_ghz": cfg.default_frequency_ghz,
+        "default_link_margin_db": cfg.default_link_margin_db,
+        "auto_tracking_enabled": cfg.auto_tracking_enabled,
+        "updated_at": cfg.updated_at,
+    }
+
+
+@app.put("/api/config")
+def update_config(req: StationConfigUpdate, db: Session = Depends(get_db)):
+    cfg = _get_config(db)
+    for field, value in req.model_dump(exclude_unset=True).items():
+        setattr(cfg, field, value)
+    cfg.updated_at = utc_now_iso()
+    db.commit()
+    _log_system_event(
+        db,
+        event_type="SYSTEM",
+        description="Updated ground station configuration.",
+        data_source="USER_CONFIG",
+        output_values=req.model_dump(exclude_unset=True),
+    )
+    return get_config(db)

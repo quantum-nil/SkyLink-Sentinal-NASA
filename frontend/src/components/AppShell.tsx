@@ -1,0 +1,351 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import {
+  Radar,
+  CloudRain,
+  Cpu,
+  ShieldAlert,
+  History,
+  X,
+  Settings,
+  Radio,
+  MapPin,
+  Clock,
+} from "lucide-react";
+import { api, StationConfig } from "@/lib/api";
+
+const NAV_ITEMS = [
+  { href: "/", label: "Mission Control", shortLabel: "Mission", icon: Radar },
+  { href: "/weather", label: "Weather Intelligence", shortLabel: "Weather", icon: CloudRain },
+  { href: "/hardware", label: "Hardware Monitoring", shortLabel: "Hardware", icon: Cpu },
+  { href: "/faults", label: "Fault Intelligence", shortLabel: "Faults", icon: ShieldAlert },
+  { href: "/history", label: "Operations History", shortLabel: "History", icon: History },
+];
+
+export function AppShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [utcNow, setUtcNow] = useState("");
+  const [config, setConfig] = useState<StationConfig | null>(null);
+  const [hwConnected, setHwConnected] = useState<boolean>(false);
+  const [backendOnline, setBackendOnline] = useState<boolean>(true);
+
+  // Settings form state
+  const [lat, setLat] = useState("22.5726");
+  const [lon, setLon] = useState("88.3639");
+  const [elev, setElev] = useState("10");
+  const [espIp, setEspIp] = useState("");
+  const [freq, setFreq] = useState("2.2");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    const tick = () => {
+      const now = new Date();
+      setUtcNow(now.toISOString().replace("T", " ").slice(0, 19) + " UTC");
+    };
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  const refreshStatus = async () => {
+    try {
+      const [cfg, ant] = await Promise.all([api.getConfig(), api.getAntennaStatus()]);
+      setConfig(cfg);
+      setLat(String(cfg.latitude));
+      setLon(String(cfg.longitude));
+      setElev(String(cfg.elevation_m));
+      setEspIp(cfg.esp32_ip || "");
+      setFreq(String(cfg.default_frequency_ghz));
+      setHwConnected(ant.connected);
+      setBackendOnline(true);
+    } catch {
+      setBackendOnline(false);
+    }
+  };
+
+  useEffect(() => {
+    refreshStatus();
+    const id = setInterval(refreshStatus, 10000);
+    return () => clearInterval(id);
+  }, []);
+
+  const handleSaveSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      const updated = await api.updateConfig({
+        latitude: parseFloat(lat),
+        longitude: parseFloat(lon),
+        elevation_m: parseFloat(elev),
+        esp32_ip: espIp.trim(),
+        default_frequency_ghz: parseFloat(freq),
+      });
+      setConfig(updated);
+      setSettingsOpen(false);
+      await refreshStatus();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="relative flex min-h-screen flex-col text-slate-100">
+      {/* Ambient liquid-light orbs behind glass chrome & cards */}
+      <div
+        className="liquid-orb h-[440px] w-[440px] -top-24 left-12 bg-[#2A835F]/45"
+        aria-hidden="true"
+      />
+      <div
+        className="liquid-orb h-[400px] w-[400px] top-1/3 -right-24 bg-[#12544F]/60"
+        aria-hidden="true"
+      />
+      <div
+        className="liquid-orb h-[360px] w-[360px] -bottom-24 left-1/3 bg-[#8BBB92]/25"
+        aria-hidden="true"
+      />
+
+      {/* Top Glass Header */}
+      <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b liquid-glass-chrome px-4 md:px-6">
+        <Link href="/" className="flex items-center gap-3 shrink-0">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#2A835F]/35 text-[#8BBB92] ring-1 ring-[#8BBB92]/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.3)]">
+            <Radio className="h-5 w-5" aria-hidden="true" />
+          </div>
+          <div className="hidden sm:block">
+            <div className="text-sm font-bold tracking-wide text-white leading-tight">
+              SKYLINK SENTINEL
+            </div>
+            <div className="text-[11px] text-slate-300/80 leading-tight">
+              Ground Station Reliability
+            </div>
+          </div>
+        </Link>
+
+        {/* Right Status Pills & Settings */}
+        <div className="flex items-center gap-2 shrink-0">
+          <span
+            className={`hidden md:inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 backdrop-blur-md ${
+              backendOnline
+                ? "bg-emerald-500/20 text-emerald-200 ring-emerald-400/30"
+                : "bg-rose-500/20 text-rose-200 ring-rose-400/30"
+            }`}
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                backendOnline ? "bg-emerald-400" : "bg-rose-400"
+              }`}
+            />
+            {backendOnline ? "API ONLINE" : "API OFFLINE"}
+          </span>
+
+          <span
+            className={`hidden lg:inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 backdrop-blur-md ${
+              hwConnected
+                ? "bg-emerald-500/20 text-emerald-200 ring-emerald-400/30"
+                : "bg-amber-500/20 text-amber-200 ring-amber-400/30"
+            }`}
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                hwConnected ? "bg-emerald-400" : "bg-amber-400"
+              }`}
+            />
+            {hwConnected ? "ESP32 LIVE" : "ESP32 WAITING"}
+          </span>
+
+          {config && (
+            <span className="hidden xl:inline-flex items-center gap-1 rounded-full border border-white/12 bg-white/6 px-2.5 py-1 text-[11px] text-slate-300 font-mono">
+              <MapPin className="h-3 w-3 text-[#8BBB92]" aria-hidden="true" />
+              {config.latitude.toFixed(2)}°, {config.longitude.toFixed(2)}°
+            </span>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/12 px-3.5 py-1.5 text-xs font-medium text-white backdrop-blur-md hover:bg-white/20 transition-colors shadow-[inset_0_1px_0_rgba(255,255,255,0.3)]"
+          >
+            <Settings className="h-3.5 w-3.5 text-[#8BBB92]" aria-hidden="true" />
+            <span className="hidden sm:inline">Station Config</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Main Content (extra bottom padding so content clears the floating dock) */}
+      <main className="relative z-10 mx-auto w-full max-w-[1440px] flex-1 p-4 pb-28 md:p-6 md:pb-32">
+        {children}
+      </main>
+
+      {/* Floating Bottom-Center macOS / iOS Liquid Glass Tab Dock */}
+      <nav
+        aria-label="Primary Navigation"
+        className="fixed bottom-4 left-1/2 z-40 -translate-x-1/2 w-[calc(100%-1.5rem)] max-w-fit"
+      >
+        <div className="liquid-dock flex items-center justify-center gap-1 p-1.5 sm:gap-1.5 sm:p-2">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = pathname === item.href;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                title={item.label}
+                aria-current={active ? "page" : undefined}
+                className={`group relative flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 rounded-full px-3 py-2 sm:px-4 sm:py-2.5 text-[11px] sm:text-xs font-medium transition-all duration-200 ${
+                  active
+                    ? "liquid-dock-active text-white"
+                    : "border border-transparent text-slate-300 hover:bg-white/10 hover:text-white hover:-translate-y-0.5"
+                }`}
+              >
+                <Icon
+                  className={`h-4 w-4 sm:h-[18px] sm:w-[18px] shrink-0 transition-transform duration-200 group-hover:scale-110 ${
+                    active ? "text-[#8BBB92]" : "text-slate-300 group-hover:text-white"
+                  }`}
+                  aria-hidden="true"
+                />
+                <span className="whitespace-nowrap sm:hidden">{item.shortLabel}</span>
+                <span className="whitespace-nowrap hidden sm:inline">{item.label}</span>
+              </Link>
+            );
+          })}
+
+          {/* macOS Dock Vertical Divider */}
+          <span
+            className="mx-1 hidden h-6 w-px shrink-0 bg-white/20 md:block"
+            aria-hidden="true"
+          />
+
+          {/* Live UTC Clock Pill */}
+          <div className="hidden md:flex items-center gap-2 rounded-full border border-white/15 bg-white/8 px-3.5 py-2 text-xs text-slate-100 whitespace-nowrap shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]">
+            <Clock className="h-3.5 w-3.5 text-[#8BBB92] shrink-0" aria-hidden="true" />
+            <span className="font-mono">{utcNow || "Loading UTC..."}</span>
+          </div>
+        </div>
+      </nav>
+
+      {/* Station Settings Modal */}
+      {settingsOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-md p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="station-config-title"
+        >
+          <div className="liquid-glass w-full max-w-md p-6">
+            <div className="flex items-center justify-between pb-4 border-b border-white/10">
+              <h2 id="station-config-title" className="text-lg font-semibold text-white">
+                Ground Station Configuration
+              </h2>
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(false)}
+                aria-label="Close configuration"
+                className="rounded-lg p-1 text-slate-300 hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveSettings} className="mt-4 space-y-4">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="cfg-lat" className="block text-xs font-medium text-slate-200">
+                    Latitude (°)
+                  </label>
+                  <input
+                    id="cfg-lat"
+                    type="number"
+                    step="0.0001"
+                    value={lat}
+                    onChange={(e) => setLat(e.target.value)}
+                    className="liquid-input mt-1 w-full px-3 py-2 text-sm"
+                    required
+                  />
+                </div>
+                <div>
+                  <label htmlFor="cfg-lon" className="block text-xs font-medium text-slate-200">
+                    Longitude (°)
+                  </label>
+                  <input
+                    id="cfg-lon"
+                    type="number"
+                    step="0.0001"
+                    value={lon}
+                    onChange={(e) => setLon(e.target.value)}
+                    className="liquid-input mt-1 w-full px-3 py-2 text-sm"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="cfg-elev" className="block text-xs font-medium text-slate-200">
+                    Altitude (m)
+                  </label>
+                  <input
+                    id="cfg-elev"
+                    type="number"
+                    step="1"
+                    value={elev}
+                    onChange={(e) => setElev(e.target.value)}
+                    className="liquid-input mt-1 w-full px-3 py-2 text-sm"
+                    required
+                  />
+                </div>
+                <div>
+                  <label htmlFor="cfg-freq" className="block text-xs font-medium text-slate-200">
+                    Default Freq (GHz)
+                  </label>
+                  <input
+                    id="cfg-freq"
+                    type="number"
+                    step="0.1"
+                    value={freq}
+                    onChange={(e) => setFreq(e.target.value)}
+                    className="liquid-input mt-1 w-full px-3 py-2 text-sm"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="cfg-esp" className="block text-xs font-medium text-slate-200">
+                  ESP32 Controller IP (leave blank if not connected)
+                </label>
+                <input
+                  id="cfg-esp"
+                  type="text"
+                  placeholder="e.g. 192.168.1.45"
+                  value={espIp}
+                  onChange={(e) => setEspIp(e.target.value)}
+                  className="liquid-input mt-1 w-full px-3 py-2 text-sm placeholder:text-slate-400"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setSettingsOpen(false)}
+                  className="rounded-full border border-white/15 bg-white/5 px-4 py-2 text-xs font-medium text-slate-200 hover:bg-white/10"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="rounded-full bg-[#2A835F] px-4 py-2 text-xs font-semibold text-white hover:bg-[#8BBB92] hover:text-[#092328] disabled:opacity-50"
+                >
+                  {saving ? "Saving..." : "Save Configuration"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

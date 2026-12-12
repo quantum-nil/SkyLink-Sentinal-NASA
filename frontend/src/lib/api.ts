@@ -1,0 +1,259 @@
+const API = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
+
+export interface SatelliteSummary {
+  norad_id: number;
+  name: string;
+  orbital_regime: string;
+  tle_epoch: string | null;
+  cached: boolean;
+}
+
+export interface SatellitePosition {
+  norad_id: number;
+  satellite: string;
+  orbital_regime: string;
+  azimuth: number;
+  elevation: number;
+  distance_km: number;
+  subpoint_lat: number;
+  subpoint_lon: number;
+  altitude_km: number;
+  velocity_km_s: number | null;
+  visible: boolean;
+  tle_epoch: string | null;
+  tle_age_hours: number | null;
+  tle_stale: boolean;
+  timestamp: string;
+  station_lat: number;
+  station_lon: number;
+  data_source: string;
+  is_simulated: boolean;
+}
+
+export interface PassInfo {
+  pass_id: string;
+  norad_id: number;
+  satellite: string;
+  aos_utc: string;
+  peak_utc: string;
+  los_utc: string;
+  max_elevation_deg: number;
+  aos_azimuth_deg: number;
+  los_azimuth_deg: number;
+  duration_sec: number;
+  is_currently_active: boolean;
+}
+
+export interface PassesResponse {
+  norad_id: number;
+  satellite: string;
+  station_lat: number;
+  station_lon: number;
+  hours_ahead: number;
+  passes: PassInfo[];
+  tle_epoch: string | null;
+  data_source: string;
+}
+
+export interface AntennaStatus {
+  commanded_az: number | null;
+  commanded_el: number | null;
+  measured_az: number | null;
+  measured_el: number | null;
+  limit1: boolean | null;
+  limit2: boolean | null;
+  connected: boolean;
+  motor_az_status: string;
+  motor_el_status: string;
+  esp32_ip: string;
+  firmware_version: string | null;
+  calibration_az_offset: number;
+  calibration_el_offset: number;
+  last_calibrated_at: string | null;
+  auto_tracking_enabled: boolean;
+  timestamp: string;
+  data_source: string;
+  is_simulated: boolean;
+  message: string;
+}
+
+export interface WeatherAnalysis {
+  rainfall_mm_h: number;
+  frequency_ghz: number;
+  elevation_deg: number;
+  link_margin_db: number;
+  specific_attenuation_db_km: number | null;
+  effective_path_length_km: number | null;
+  attenuation_db: number | null;
+  remaining_margin_db: number | null;
+  risk: string;
+  explanation: string;
+  model_name: string;
+  timestamp: string;
+  data_source: string;
+  is_simulated: boolean;
+}
+
+export interface DiagnosisResult {
+  id: number | null;
+  cause: string;
+  severity: string;
+  explanation: string;
+  recommendation: string;
+  evaluated_inputs: Record<string, unknown>;
+  acknowledged: boolean;
+  timestamp: string;
+  data_source: string;
+  is_simulated: boolean;
+}
+
+export interface SystemEvent {
+  id: number;
+  event_id: string;
+  timestamp: string;
+  event_type: string;
+  severity: string;
+  diagnosis: string | null;
+  description: string;
+  input_values: Record<string, unknown> | null;
+  output_values: Record<string, unknown> | null;
+  data_source: string;
+  is_simulated: boolean;
+}
+
+export interface StationConfig {
+  station_name: string;
+  latitude: number;
+  longitude: number;
+  elevation_m: number;
+  esp32_ip: string;
+  az_offset_deg: number;
+  el_offset_deg: number;
+  last_calibrated_at: string | null;
+  default_frequency_ghz: number;
+  default_link_margin_db: number;
+  auto_tracking_enabled: boolean;
+  updated_at: string;
+}
+
+async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API}${path}`, {
+    ...init,
+    cache: "no-store",
+    headers: {
+      "Content-Type": "application/json",
+      ...(init?.headers || {}),
+    },
+  });
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(errText || `Request failed (${res.status})`);
+  }
+  return res.json();
+}
+
+export const api = {
+  getSatellites: () => fetchJson<{ satellites: SatelliteSummary[] }>("/api/satellites"),
+  getSatellite: (noradId: number, record = false, forceRefresh = false) =>
+    fetchJson<SatellitePosition>(
+      `/api/satellite/${noradId}?record=${record}&force_refresh=${forceRefresh}`
+    ),
+  getPasses: (noradId: number, hours = 24, forceRefresh = false) =>
+    fetchJson<PassesResponse>(`/api/passes/${noradId}?hours=${hours}&force_refresh=${forceRefresh}`),
+  getTrackingState: () =>
+    fetchJson<{
+      tracking_active: boolean;
+      active_norad_id: number;
+      auto_tracking_enabled: boolean;
+      last_commanded_az: number | null;
+      last_commanded_el: number | null;
+    }>("/api/tracking/state"),
+  startTracking: (noradId: number) =>
+    fetchJson<{ tracking_active: boolean; active_norad_id: number }>(
+      `/api/tracking/start?norad_id=${noradId}`,
+      { method: "POST" }
+    ),
+  stopTracking: () =>
+    fetchJson<{ tracking_active: boolean }>("/api/tracking/stop", { method: "POST" }),
+  getAntennaStatus: () => fetchJson<AntennaStatus>("/api/antenna/status"),
+  moveAntenna: (az: number, el: number, bypassHorizonCheck = false) =>
+    fetchJson("/api/antenna/move", {
+      method: "POST",
+      body: JSON.stringify({ az, el, bypass_horizon_check: bypassHorizonCheck }),
+    }),
+  calibrateAntenna: (azOffset: number, elOffset: number) =>
+    fetchJson(`/api/antenna/calibrate?az_offset_deg=${azOffset}&el_offset_deg=${elOffset}`, {
+      method: "POST",
+    }),
+  emergencyStop: () => fetchJson("/api/antenna/emergency-stop", { method: "POST" }),
+  analyzeWeather: (payload: {
+    rain_mm_h: number;
+    frequency_ghz: number;
+    elevation_deg: number;
+    link_margin_db: number;
+    polarization?: string;
+    data_source?: string;
+  }) =>
+    fetchJson<WeatherAnalysis>("/api/weather/analyze", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  getLiveWeather: () =>
+    fetchJson<{
+      rain_mm_h: number;
+      precipitation_mm_h: number;
+      temperature_c: number | null;
+      humidity_pct: number | null;
+      wind_kmh: number | null;
+      observed_at: string | null;
+      data_source: string;
+    }>("/api/weather/live"),
+  runDiagnosis: (payload: {
+    target_az?: number | null;
+    actual_az?: number | null;
+    target_el?: number | null;
+    actual_el?: number | null;
+    weather_risk?: string | null;
+    attenuation_db?: number | null;
+    actuator_status?: string | null;
+    link_quality?: string | null;
+    is_test_injection?: boolean;
+    scenario_name?: string;
+  }) =>
+    fetchJson<DiagnosisResult>("/api/diagnosis/run", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  acknowledgeFault: (faultId: number) =>
+    fetchJson(`/api/diagnosis/${faultId}/acknowledge`, { method: "POST" }),
+  getDiagnosisHistory: (limit = 25) =>
+    fetchJson<{
+      faults: Array<{
+        id: number;
+        timestamp: string;
+        cause: string;
+        severity: string;
+        explanation: string;
+        recommendation: string;
+        pointing_error_deg: number | null;
+        weather_risk: string | null;
+        actuator_status: string | null;
+        link_quality: string | null;
+        acknowledged: boolean;
+        data_source: string;
+        is_simulated: boolean;
+      }>;
+    }>(`/api/diagnosis/history?limit=${limit}`),
+  getEvents: (eventType = "ALL", severity = "ALL", limit = 200) =>
+    fetchJson<{ events: SystemEvent[] }>(
+      `/api/events?event_type=${encodeURIComponent(eventType)}&severity=${encodeURIComponent(severity)}&limit=${limit}`
+    ),
+  getExportCsvUrl: (eventType = "ALL", severity = "ALL") =>
+    `${API}/api/events/export?event_type=${encodeURIComponent(eventType)}&severity=${encodeURIComponent(severity)}`,
+  getConfig: () => fetchJson<StationConfig>("/api/config"),
+  updateConfig: (payload: Partial<StationConfig>) =>
+    fetchJson<StationConfig>("/api/config", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+};
