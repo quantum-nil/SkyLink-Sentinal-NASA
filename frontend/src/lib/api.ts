@@ -184,6 +184,23 @@ export const api = {
   stopTracking: () =>
     fetchJson<{ tracking_active: boolean }>("/api/tracking/stop", { method: "POST" }),
   getAntennaStatus: () => fetchJson<AntennaStatus>("/api/antenna/status"),
+  getAntennaHistory: (limit = 40) =>
+    fetchJson<{
+      history: Array<{
+        id: number;
+        timestamp: string;
+        commanded_az: number;
+        commanded_el: number;
+        measured_az: number | null;
+        measured_el: number | null;
+        servo_az: number | null;
+        servo_el: number | null;
+        connected: boolean;
+        status: string;
+        pointing_error_deg: number | null;
+        data_source: string;
+      }>;
+    }>(`/api/antenna/history?limit=${limit}`),
   moveAntenna: (az: number, el: number, bypassHorizonCheck = false) =>
     fetchJson("/api/antenna/move", {
       method: "POST",

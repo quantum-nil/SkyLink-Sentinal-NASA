@@ -551,6 +551,35 @@ def get_antenna_status(db: Session = Depends(get_db)):
     }
 
 
+@app.get("/api/antenna/history")
+def get_antenna_history(limit: int = Query(40, ge=1, le=200), db: Session = Depends(get_db)):
+    rows = db.query(MotorEventRecord).order_by(MotorEventRecord.id.desc()).limit(limit).all()
+    rows.reverse()
+    history = []
+    for r in rows:
+        err = None
+        if r.measured_az is not None:
+            diff = abs((r.commanded_az - r.measured_az) % 360.0)
+            err = round(min(diff, 360.0 - diff), 2)
+        history.append(
+            {
+                "id": r.id,
+                "timestamp": r.timestamp,
+                "commanded_az": r.commanded_az,
+                "commanded_el": r.commanded_el,
+                "measured_az": r.measured_az,
+                "measured_el": r.measured_el,
+                "servo_az": r.servo_az,
+                "servo_el": r.servo_el,
+                "connected": r.connected,
+                "status": r.status,
+                "pointing_error_deg": err,
+                "data_source": r.data_source,
+            }
+        )
+    return {"history": history}
+
+
 @app.post("/api/antenna/calibrate")
 def calibrate_antenna(az_offset_deg: float = Query(0.0), el_offset_deg: float = Query(0.0), db: Session = Depends(get_db)):
     cfg = _get_config(db)

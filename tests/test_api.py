@@ -96,3 +96,13 @@ def test_backend_tracking_daemon_lifespan_and_safety():
 
         # Restore auto_tracking_enabled for subsequent tests
         live_client.put("/api/config", json={"auto_tracking_enabled": True})
+
+
+def test_antenna_history_records_motor_commands():
+    r = client.post("/api/antenna/move", json={"az": 135.0, "el": 42.0})
+    assert r.status_code == 200
+    hist = client.get("/api/antenna/history?limit=10").json()
+    assert len(hist["history"]) >= 1
+    last = hist["history"][-1]
+    assert last["commanded_az"] == 135.0
+    assert last["commanded_el"] == 42.0

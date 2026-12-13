@@ -10,11 +10,32 @@ import {
   Sliders,
   CheckCircle2,
   AlertTriangle,
+  Activity,
 } from "lucide-react";
+import {
+  ResponsiveContainer,
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+} from "recharts";
 import { api, AntennaStatus } from "@/lib/api";
+import { AzimuthPolarGauge, ElevationSemiGauge } from "@/components/ServoGauges";
+
+interface HistoryPoint {
+  time: string;
+  commanded_az: number;
+  commanded_el: number;
+  measured_az: number | null;
+  measured_el: number | null;
+}
 
 export default function HardwareMonitoringPage() {
   const [status, setStatus] = useState<AntennaStatus | null>(null);
+  const [history, setHistory] = useState<HistoryPoint[]>([]);
   const [jogAz, setJogAz] = useState<number>(90);
   const [jogEl, setJogEl] = useState<number>(45);
   const [azOffset, setAzOffset] = useState<number>(0);
@@ -24,10 +45,19 @@ export default function HardwareMonitoringPage() {
 
   const pollStatus = useCallback(async () => {
     try {
-      const s = await api.getAntennaStatus();
+      const [s, hist] = await Promise.all([api.getAntennaStatus(), api.getAntennaHistory(40)]);
       setStatus(s);
       setAzOffset(s.calibration_az_offset);
       setElOffset(s.calibration_el_offset);
+      setHistory(
+        hist.history.map((pt) => ({
+          time: pt.timestamp.slice(11, 19),
+          commanded_az: pt.commanded_az,
+          commanded_el: pt.commanded_el,
+          measured_az: pt.measured_az,
+          measured_el: pt.measured_el,
+        }))
+      );
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to poll antenna status");
@@ -86,7 +116,7 @@ export default function HardwareMonitoringPage() {
             Hardware Monitoring
           </h1>
           <p className="text-sm text-slate-400">
-            Two-axis pan/tilt antenna controller, servo health, limit switches &amp; calibration
+            Two-axis pan/tilt antenna controller, polar servo gauges, limit switches &amp; calibration
           </p>
         </div>
 
@@ -143,47 +173,27 @@ export default function HardwareMonitoringPage() {
         </div>
       )}
 
-      {/* Position & Motor Status Grid */}
+      {/* Dual Servo Gauges + Motor Health & Manual Jog */}
       <div className="grid gap-6 lg:grid-cols-2">
-        {/* Commanded vs Measured Position */}
         <section className="rounded-xl liquid-glass p-5 space-y-4">
           <h2 className="text-base font-semibold text-white">
-            Commanded vs Measured Position
+            Dual-Axis Polar &amp; Semi-Circle Servo Gauges
           </h2>
-          <div className="grid grid-cols-2 gap-4">
-            <div className="liquid-glass-tile p-4">
-              <div className="text-xs text-slate-400">Commanded Azimuth</div>
-              <div className="mt-1 text-2xl font-bold font-mono text-[#8BBB92]">
-                {status?.commanded_az !== null && status?.commanded_az !== undefined
-                  ? `${status.commanded_az.toFixed(1)}°`
-                  : "--"}
-              </div>
-              <div className="mt-2 text-xs text-slate-400">Measured Azimuth</div>
-              <div className="text-xl font-bold font-mono text-white">
-                {status?.measured_az !== null && status?.measured_az !== undefined
-                  ? `${status.measured_az.toFixed(1)}°`
-                  : "Awaiting Sensor"}
-              </div>
-            </div>
 
-            <div className="liquid-glass-tile p-4">
-              <div className="text-xs text-slate-400">Commanded Elevation</div>
-              <div className="mt-1 text-2xl font-bold font-mono text-[#8BBB92]">
-                {status?.commanded_el !== null && status?.commanded_el !== undefined
-                  ? `${status.commanded_el.toFixed(1)}°`
-                  : "--"}
-              </div>
-              <div className="mt-2 text-xs text-slate-400">Measured Elevation</div>
-              <div className="text-xl font-bold font-mono text-white">
-                {status?.measured_el !== null && status?.measured_el !== undefined
-                  ? `${status.measured_el.toFixed(1)}°`
-                  : "Awaiting Sensor"}
-              </div>
-            </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <AzimuthPolarGauge
+              commandedAz={status?.commanded_az ?? null}
+              measuredAz={status?.measured_az ?? null}
+              connected={connected}
+            />
+            <ElevationSemiGauge
+              commandedEl={status?.commanded_el ?? null}
+              measuredEl={status?.measured_el ?? null}
+              connected={connected}
+            />
           </div>
 
-          {/* Motor Health & Limit Switches */}
-          <div className="grid grid-cols-2 gap-4 pt-2">
+          <div className="grid grid-cols-2 gap-4 pt-1">
             <div className="liquid-glass-tile p-3.5 flex items-center justify-between">
               <div>
                 <div className="text-xs text-slate-400">Azimuth Servo</div>
@@ -328,7 +338,7 @@ export default function HardwareMonitoringPage() {
             </div>
           </div>
 
-          <form onSubmit={handleCalibrate} className="border-t border-slate-800 pt-4 space-y-3">
+          <form onSubmit={handleCalibrate} className="border-t border-white/10 pt-4 space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-white">Calibration Status</span>
               <span className="inline-flex items-center gap-1 text-xs text-slate-400">
@@ -375,13 +385,86 @@ export default function HardwareMonitoringPage() {
             </div>
             <button
               type="submit"
-              className="rounded-lg border border-[#8BBB92]/40 bg-[#12544F]/40 px-4 py-1.5 text-xs font-semibold text-[#8BBB92] hover:bg-[#2A835F]/30"
+              className="rounded-lg border border-[#8BBB92]/40 bg-[#12544F]/40 px-4 py-1.5 text-xs font-semibold text-[#8BBB92] hover:bg-[#2A835F]/35"
             >
               Save Calibration Offsets
             </button>
           </form>
         </section>
       </div>
+
+      {/* Live Servo Monitor: Commanded vs Measured Time-Series */}
+      <section className="rounded-xl liquid-glass p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <h2 className="text-base font-semibold text-white flex items-center gap-2">
+            <Activity className="h-4 w-4 text-[#8BBB92]" aria-hidden="true" />
+            Live Servo Monitor — Commanded vs Measured Angles
+          </h2>
+          <span className="text-xs text-slate-400">
+            Persisted SQLite motor telemetry ({history.length} samples)
+          </span>
+        </div>
+
+        {history.length === 0 ? (
+          <div className="liquid-glass-tile p-6 text-center text-sm text-slate-400">
+            No motor commands recorded yet. Use Manual Jog or Start Tracking to record commanded vs measured angles.
+          </div>
+        ) : (
+          <div className="h-64 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={history}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#12544F" />
+                <XAxis dataKey="time" stroke="#94a3b8" fontSize={11} />
+                <YAxis stroke="#94a3b8" fontSize={11} unit="°" />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: "#092328",
+                    borderColor: "#2A835F",
+                    color: "#f8fafc",
+                  }}
+                />
+                <Legend />
+                <Line
+                  type="monotone"
+                  dataKey="commanded_az"
+                  name="Commanded Az (°)"
+                  stroke="#8BBB92"
+                  strokeWidth={2}
+                  dot={false}
+                />
+                <Line
+                  type="monotone"
+                  dataKey="measured_az"
+                  name="Measured Az (°)"
+                  stroke="#f59e0b"
+                  strokeWidth={2}
+                  strokeDasharray="4 3"
+                  dot={false}
+                  connectNulls={false}
+                />
+                <Line
+                  type="monotone"
+                  dataKey="commanded_el"
+                  name="Commanded El (°)"
+                  stroke="#2A835F"
+                  strokeWidth={2}
+                  dot={false}
+                />
+                <Line
+                  type="monotone"
+                  dataKey="measured_el"
+                  name="Measured El (°)"
+                  stroke="#38bdf8"
+                  strokeWidth={2}
+                  strokeDasharray="4 3"
+                  dot={false}
+                  connectNulls={false}
+                />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+      </section>
     </div>
   );
 }
