@@ -2,13 +2,15 @@ import asyncio
 import csv
 import io
 import json
+import os
+import secrets
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Optional
 
 import requests
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
@@ -268,6 +270,26 @@ def _get_config(db: Session) -> StationConfigRecord:
     return cfg
 
 
+def require_control_auth(
+    x_api_key: Optional[str] = Header(None, alias="X-API-Key"),
+    authorization: Optional[str] = Header(None, alias="Authorization"),
+) -> None:
+    """Protect hardware & tracking control endpoints when CONTROL_API_KEY is configured."""
+    expected = os.getenv("CONTROL_API_KEY", "").strip()
+    if not expected:
+        return
+
+    provided = (x_api_key or "").strip()
+    if not provided and authorization and authorization.lower().startswith("bearer "):
+        provided = authorization[7:].strip()
+
+    if not provided or not secrets.compare_digest(provided, expected):
+        raise HTTPException(
+            status_code=401,
+            detail="Unauthorized: valid X-API-Key or Bearer token required for control endpoints.",
+        )
+
+
 def _log_system_event(
     db: Session,
     event_type: str,
@@ -316,8 +338,14 @@ def home(db: Session = Depends(get_db)):
         "station_lat": cfg.latitude,
         "station_lon": cfg.longitude,
         "esp32_configured": bool(cfg.esp32_ip),
+        "control_auth_enforced": bool(os.getenv("CONTROL_API_KEY", "").strip()),
         "timestamp": utc_now_iso(),
     }
+
+
+@app.get("/api/auth/status")
+def get_auth_status():
+    return {"control_auth_enforced": bool(os.getenv("CONTROL_API_KEY", "").strip())}
 
 
 @app.get("/api/satellites")
@@ -460,7 +488,7 @@ def set_active_satellite(norad_id: int = Query(..., gt=0)):
     return {"active_norad_id": _runtime_state["active_norad_id"]}
 
 
-@app.post("/api/tracking/start")
+@app.post("/api/tracking/start", dependencies=[Depends(require_control_auth)])
 def start_tracking(norad_id: int = Query(...), db: Session = Depends(get_db)):
     cfg = _get_config(db)
     if not cfg.auto_tracking_enabled:
@@ -485,7 +513,7 @@ def start_tracking(norad_id: int = Query(...), db: Session = Depends(get_db)):
     return {"tracking_active": True, "active_norad_id": norad_id, "position": pos}
 
 
-@app.post("/api/tracking/stop")
+@app.post("/api/tracking/stop", dependencies=[Depends(require_control_auth)])
 def stop_tracking(db: Session = Depends(get_db)):
     nid = _runtime_state["active_norad_id"]
     _runtime_state["tracking_active"] = False
@@ -499,7 +527,7 @@ def stop_tracking(db: Session = Depends(get_db)):
     return {"tracking_active": False, "active_norad_id": nid}
 
 
-@app.post("/api/antenna/move", response_model=AntennaMoveResponse)
+@app.post("/api/antenna/move", response_model=AntennaMoveResponse, dependencies=[Depends(require_control_auth)])
 def move_antenna(req: AntennaMoveRequest, db: Session = Depends(get_db)):
     cfg = _get_config(db)
     if not cfg.auto_tracking_enabled:
@@ -606,7 +634,7 @@ def get_antenna_history(limit: int = Query(40, ge=1, le=200), db: Session = Depe
     return {"history": history}
 
 
-@app.post("/api/antenna/calibrate")
+@app.post("/api/antenna/calibrate", dependencies=[Depends(require_control_auth)])
 def calibrate_antenna(az_offset_deg: float = Query(0.0), el_offset_deg: float = Query(0.0), db: Session = Depends(get_db)):
     cfg = _get_config(db)
     cfg.az_offset_deg = round(az_offset_deg, 2)
@@ -624,7 +652,7 @@ def calibrate_antenna(az_offset_deg: float = Query(0.0), el_offset_deg: float = 
     return {"az_offset_deg": cfg.az_offset_deg, "el_offset_deg": cfg.el_offset_deg, "last_calibrated_at": cfg.last_calibrated_at}
 
 
-@app.post("/api/antenna/emergency-stop")
+@app.post("/api/antenna/emergency-stop", dependencies=[Depends(require_control_auth)])
 def emergency_stop(db: Session = Depends(get_db)):
     cfg = _get_config(db)
     cfg.auto_tracking_enabled = False
@@ -997,6 +1025,171 @@ def export_events_csv(
     )
 
 
+@app.get("/api/reports/summary")
+def get_reports_summary(db: Session = Depends(get_db)):
+    obs = db.query(ObservationRecord).all()
+    wx = db.query(WeatherEventRecord).all()
+    faults = db.query(FaultEventRecord).all()
+    motors = db.query(MotorEventRecord).all()
+    events = db.query(SystemEventRecord).all()
+
+    faults_by_cause: dict[str, int] = {}
+    for f in faults:
+        faults_by_cause[f.cause] = faults_by_cause.get(f.cause, 0) + 1
+
+    events_by_type: dict[str, int] = {}
+    for e in events:
+        events_by_type[e.event_type] = events_by_type.get(e.event_type, 0) + 1
+
+    attenuations = [w.attenuation_db for w in wx if w.attenuation_db is not None]
+    avg_attn = round(sum(attenuations) / len(attenuations), 2) if attenuations else None
+    max_attn = round(max(attenuations), 2) if attenuations else None
+
+    return {
+        "counts": {
+            "observations": len(obs),
+            "weather_analyses": len(wx),
+            "fault_diagnoses": len(faults),
+            "motor_commands": len(motors),
+            "system_events": len(events),
+        },
+        "avg_attenuation_db": avg_attn,
+        "max_attenuation_db": max_attn,
+        "faults_by_cause": [{"cause": k, "count": v} for k, v in faults_by_cause.items()],
+        "events_by_type": [{"type": k, "count": v} for k, v in events_by_type.items()],
+        "generated_at": utc_now_iso(),
+    }
+
+
+@app.get("/api/reports/export/{table_name}")
+def export_table_csv(table_name: str, db: Session = Depends(get_db)):
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%SZ")
+
+    if table_name == "observations":
+        rows = db.query(ObservationRecord).order_by(ObservationRecord.id.desc()).all()
+        writer.writerow(
+            [
+                "id",
+                "timestamp_utc",
+                "norad_id",
+                "satellite_name",
+                "azimuth_deg",
+                "elevation_deg",
+                "distance_km",
+                "subpoint_lat",
+                "subpoint_lon",
+                "altitude_km",
+                "visible",
+                "data_source",
+                "is_simulated",
+            ]
+        )
+        for r in rows:
+            writer.writerow(
+                [
+                    r.id,
+                    r.timestamp,
+                    r.norad_id,
+                    r.satellite_name,
+                    r.azimuth,
+                    r.elevation,
+                    r.distance_km,
+                    r.subpoint_lat,
+                    r.subpoint_lon,
+                    r.altitude_km,
+                    r.visible,
+                    r.data_source,
+                    r.is_simulated,
+                ]
+            )
+    elif table_name == "weather":
+        rows = db.query(WeatherEventRecord).order_by(WeatherEventRecord.id.desc()).all()
+        writer.writerow(
+            [
+                "id",
+                "timestamp_utc",
+                "rainfall_mm_h",
+                "frequency_ghz",
+                "elevation_deg",
+                "link_margin_db",
+                "attenuation_db",
+                "remaining_margin_db",
+                "risk",
+                "model_name",
+                "data_source",
+                "is_simulated",
+            ]
+        )
+        for r in rows:
+            writer.writerow(
+                [
+                    r.id,
+                    r.timestamp,
+                    r.rainfall_mm_h,
+                    r.frequency_ghz,
+                    r.elevation_deg,
+                    r.link_margin_db,
+                    r.attenuation_db,
+                    r.remaining_margin_db,
+                    r.risk,
+                    r.model_name,
+                    r.data_source,
+                    r.is_simulated,
+                ]
+            )
+    elif table_name == "faults":
+        rows = db.query(FaultEventRecord).order_by(FaultEventRecord.id.desc()).all()
+        writer.writerow(
+            [
+                "id",
+                "timestamp_utc",
+                "cause",
+                "severity",
+                "explanation",
+                "recommendation",
+                "pointing_error_deg",
+                "weather_risk",
+                "actuator_status",
+                "link_quality",
+                "acknowledged",
+                "acknowledged_at",
+                "data_source",
+                "is_simulated",
+            ]
+        )
+        for r in rows:
+            writer.writerow(
+                [
+                    r.id,
+                    r.timestamp,
+                    r.cause,
+                    r.severity,
+                    r.explanation,
+                    r.recommendation,
+                    r.pointing_error_deg,
+                    r.weather_risk,
+                    r.actuator_status,
+                    r.link_quality,
+                    r.acknowledged,
+                    r.acknowledged_at or "",
+                    r.data_source,
+                    r.is_simulated,
+                ]
+            )
+    else:
+        raise HTTPException(status_code=400, detail="Invalid export table. Choose observations, weather, or faults.")
+
+    buf.seek(0)
+    filename = f"skylink_{table_name}_{stamp}.csv"
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
 @app.get("/api/config")
 def get_config(db: Session = Depends(get_db)):
     cfg = _get_config(db)
@@ -1016,7 +1209,7 @@ def get_config(db: Session = Depends(get_db)):
     }
 
 
-@app.put("/api/config")
+@app.put("/api/config", dependencies=[Depends(require_control_auth)])
 def update_config(req: StationConfigUpdate, db: Session = Depends(get_db)):
     cfg = _get_config(db)
     for field, value in req.model_dump(exclude_unset=True).items():

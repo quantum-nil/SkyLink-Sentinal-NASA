@@ -5,24 +5,28 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Radar,
+  CalendarClock,
   CloudRain,
   Cpu,
   ShieldAlert,
   History,
+  FileBarChart2,
   X,
   Settings,
   Radio,
   MapPin,
   Clock,
 } from "lucide-react";
-import { api, StationConfig } from "@/lib/api";
+import { api, getControlApiKey, setControlApiKey, StationConfig } from "@/lib/api";
 
 const NAV_ITEMS = [
   { href: "/", label: "Mission Control", shortLabel: "Mission", icon: Radar },
-  { href: "/weather", label: "Weather Intelligence", shortLabel: "Weather", icon: CloudRain },
-  { href: "/hardware", label: "Hardware Monitoring", shortLabel: "Hardware", icon: Cpu },
-  { href: "/faults", label: "Fault Intelligence", shortLabel: "Faults", icon: ShieldAlert },
-  { href: "/history", label: "Operations History", shortLabel: "History", icon: History },
+  { href: "/passes", label: "Pass Planner", shortLabel: "Passes", icon: CalendarClock },
+  { href: "/weather", label: "Weather", shortLabel: "Weather", icon: CloudRain },
+  { href: "/hardware", label: "Hardware", shortLabel: "Hardware", icon: Cpu },
+  { href: "/faults", label: "Faults", shortLabel: "Faults", icon: ShieldAlert },
+  { href: "/history", label: "History", shortLabel: "History", icon: History },
+  { href: "/reports", label: "Reports", shortLabel: "Reports", icon: FileBarChart2 },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -43,6 +47,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [elev, setElev] = useState("10");
   const [espIp, setEspIp] = useState("");
   const [freq, setFreq] = useState("2.2");
+  const [apiKeyInput, setApiKeyInput] = useState("");
+  const [authEnforced, setAuthEnforced] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -57,10 +63,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const refreshStatus = async () => {
     try {
-      const [cfg, ant, trk] = await Promise.all([
+      const [cfg, ant, trk, auth] = await Promise.all([
         api.getConfig(),
         api.getAntennaStatus(),
         api.getTrackingState(),
+        api.getAuthStatus(),
       ]);
       setConfig(cfg);
       setLat(String(cfg.latitude));
@@ -68,6 +75,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       setElev(String(cfg.elevation_m));
       setEspIp(cfg.esp32_ip || "");
       setFreq(String(cfg.default_frequency_ghz));
+      setApiKeyInput(getControlApiKey());
+      setAuthEnforced(auth.control_auth_enforced);
       setHwConnected(ant.connected);
       setTrackingLive({ active: trk.tracking_active, noradId: trk.active_norad_id });
       setBackendOnline(true);
@@ -86,6 +95,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     e.preventDefault();
     setSaving(true);
     try {
+      setControlApiKey(apiKeyInput);
       const updated = await api.updateConfig({
         latitude: parseFloat(lat),
         longitude: parseFloat(lon),
@@ -337,6 +347,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   placeholder="e.g. 192.168.1.45"
                   value={espIp}
                   onChange={(e) => setEspIp(e.target.value)}
+                  className="liquid-input mt-1 w-full px-3 py-2 text-sm placeholder:text-slate-400"
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between">
+                  <label htmlFor="cfg-apikey" className="block text-xs font-medium text-slate-200">
+                    Control API Key (X-API-Key)
+                  </label>
+                  <span className="text-[10px] text-[#8BBB92]">
+                    {authEnforced ? "Auth Enforced" : "Open Local Mode"}
+                  </span>
+                </div>
+                <input
+                  id="cfg-apikey"
+                  type="password"
+                  placeholder="Matches CONTROL_API_KEY on backend"
+                  value={apiKeyInput}
+                  onChange={(e) => setApiKeyInput(e.target.value)}
                   className="liquid-input mt-1 w-full px-3 py-2 text-sm placeholder:text-slate-400"
                 />
               </div>

@@ -1,4 +1,23 @@
 const API = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
+const DEFAULT_CONTROL_KEY = process.env.NEXT_PUBLIC_CONTROL_API_KEY || "";
+
+export function getControlApiKey(): string {
+  if (typeof window !== "undefined") {
+    const stored = window.localStorage.getItem("skylink_control_api_key");
+    if (stored !== null && stored.trim() !== "") return stored.trim();
+  }
+  return DEFAULT_CONTROL_KEY;
+}
+
+export function setControlApiKey(key: string): void {
+  if (typeof window !== "undefined") {
+    if (key.trim()) {
+      window.localStorage.setItem("skylink_control_api_key", key.trim());
+    } else {
+      window.localStorage.removeItem("skylink_control_api_key");
+    }
+  }
+}
 
 export interface SatelliteSummary {
   norad_id: number;
@@ -181,6 +200,21 @@ export interface SystemEvent {
   is_simulated: boolean;
 }
 
+export interface ReportsSummary {
+  counts: {
+    observations: number;
+    weather_analyses: number;
+    fault_diagnoses: number;
+    motor_commands: number;
+    system_events: number;
+  };
+  avg_attenuation_db: number | null;
+  max_attenuation_db: number | null;
+  faults_by_cause: Array<{ cause: string; count: number }>;
+  events_by_type: Array<{ type: string; count: number }>;
+  generated_at: string;
+}
+
 export interface StationConfig {
   station_name: string;
   latitude: number;
@@ -197,11 +231,13 @@ export interface StationConfig {
 }
 
 async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const apiKey = getControlApiKey();
   const res = await fetch(`${API}${path}`, {
     ...init,
     cache: "no-store",
     headers: {
       "Content-Type": "application/json",
+      ...(apiKey ? { "X-API-Key": apiKey } : {}),
       ...(init?.headers || {}),
     },
   });
@@ -213,6 +249,7 @@ async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  getAuthStatus: () => fetchJson<{ control_auth_enforced: boolean }>("/api/auth/status"),
   getSatellites: () => fetchJson<{ satellites: SatelliteSummary[] }>("/api/satellites"),
   getSatellite: (noradId: number, record = false, forceRefresh = false) =>
     fetchJson<SatellitePosition>(
@@ -222,8 +259,10 @@ export const api = {
     fetchJson<GroundTrackResponse>(
       `/api/satellite/${noradId}/track?minutes_back=${minutesBack}&minutes_ahead=${minutesAhead}`
     ),
-  getPasses: (noradId: number, hours = 24, forceRefresh = false) =>
-    fetchJson<PassesResponse>(`/api/passes/${noradId}?hours=${hours}&force_refresh=${forceRefresh}`),
+  getPasses: (noradId: number, hours = 24, forceRefresh = false, minEl = 5) =>
+    fetchJson<PassesResponse>(
+      `/api/passes/${noradId}?hours=${hours}&min_el=${minEl}&force_refresh=${forceRefresh}`
+    ),
   getTrackingState: () =>
     fetchJson<{
       tracking_active: boolean;
@@ -363,6 +402,9 @@ export const api = {
     ),
   getExportCsvUrl: (eventType = "ALL", severity = "ALL") =>
     `${API}/api/events/export?event_type=${encodeURIComponent(eventType)}&severity=${encodeURIComponent(severity)}`,
+  getReportsSummary: () => fetchJson<ReportsSummary>("/api/reports/summary"),
+  getTableExportCsvUrl: (table: "observations" | "weather" | "faults") =>
+    `${API}/api/reports/export/${table}`,
   getConfig: () => fetchJson<StationConfig>("/api/config"),
   updateConfig: (payload: Partial<StationConfig>) =>
     fetchJson<StationConfig>("/api/config", {

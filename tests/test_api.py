@@ -115,3 +115,44 @@ def test_weather_forecast_and_pass_risks():
     assert data["data_source"] == "OPEN_METEO_FORECAST"
     assert len(data["hourly"]) >= 6
     assert isinstance(data["pass_weather_risks"], list)
+
+
+def test_control_endpoints_require_api_key_when_configured(monkeypatch):
+    monkeypatch.setenv("CONTROL_API_KEY", "test-secret-key-123")
+
+    # Missing key -> 401
+    r_missing = client.post("/api/antenna/move", json={"az": 120.0, "el": 40.0})
+    assert r_missing.status_code == 401
+
+    r_estop_missing = client.post("/api/antenna/emergency-stop")
+    assert r_estop_missing.status_code == 401
+
+    # Wrong key -> 401
+    r_wrong = client.post(
+        "/api/antenna/move",
+        json={"az": 120.0, "el": 40.0},
+        headers={"X-API-Key": "wrong-key"},
+    )
+    assert r_wrong.status_code == 401
+
+    # Valid X-API-Key -> 200
+    r_ok = client.post(
+        "/api/antenna/move",
+        json={"az": 120.0, "el": 40.0},
+        headers={"X-API-Key": "test-secret-key-123"},
+    )
+    assert r_ok.status_code == 200
+
+
+def test_reports_summary_and_per_table_csv_exports():
+    summary = client.get("/api/reports/summary")
+    assert summary.status_code == 200
+    assert "counts" in summary.json()
+
+    for table in ("observations", "weather", "faults"):
+        resp = client.get(f"/api/reports/export/{table}")
+        assert resp.status_code == 200
+        assert "timestamp_utc" in resp.text
+
+    bad = client.get("/api/reports/export/invalid_table")
+    assert bad.status_code == 400
