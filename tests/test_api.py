@@ -77,3 +77,22 @@ def test_cross_page_active_satellite_and_weather_fault_coupling():
     assert diag["evaluated_inputs"]["weather_risk"] == "HIGH"
     assert diag["evaluated_inputs"]["attenuation_db"] == wx_data["attenuation_db"]
     assert diag["cause"] == "WEATHER_ATTENUATION"
+
+
+def test_backend_tracking_daemon_lifespan_and_safety():
+    with TestClient(app) as live_client:
+        trk = live_client.get("/api/tracking/state").json()
+        assert trk["daemon_running"] is True
+        assert "daemon_tick_count" in trk
+
+        # Trigger emergency stop -> daemon must respect auto_tracking_enabled=False
+        stop_resp = live_client.post("/api/antenna/emergency-stop")
+        assert stop_resp.status_code == 200
+        assert stop_resp.json()["auto_tracking_enabled"] is False
+
+        # Attempting to start tracking while safety interlock is active must return 409
+        start_resp = live_client.post("/api/tracking/start?norad_id=25544")
+        assert start_resp.status_code == 409
+
+        # Restore auto_tracking_enabled for subsequent tests
+        live_client.put("/api/config", json={"auto_tracking_enabled": True})

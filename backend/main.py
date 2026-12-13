@@ -1,3 +1,4 @@
+import asyncio
 import csv
 import io
 import json
@@ -16,6 +17,7 @@ from database import (
     FaultEventRecord,
     MotorEventRecord,
     ObservationRecord,
+    SessionLocal,
     SatelliteRecord,
     StationConfigRecord,
     SystemEventRecord,
@@ -41,10 +43,200 @@ from satellite import DEFAULT_SATELLITES, calculate_position, calculate_upcoming
 from weather import calculate_weather_risk, fetch_live_open_meteo_rain
 
 
+# Runtime state (no fabricated sensor values)
+_runtime_state = {
+    "tracking_active": False,
+    "active_norad_id": 25544,
+    "last_commanded_az": None,
+    "last_commanded_el": None,
+    "last_esp32_telemetry": None,
+    "daemon_running": False,
+    "daemon_last_tick": None,
+    "daemon_tick_count": 0,
+    "daemon_last_error": None,
+}
+
+
+def _execute_antenna_move(
+    db: Session,
+    cfg: StationConfigRecord,
+    az: float,
+    el: float,
+    log_system_event: bool = True,
+) -> dict:
+    """Shared helper to map sky angles, command ESP32 if reachable, and log MotorEventRecord."""
+    servo_az, servo_el = sky_to_servo(az, el, cfg.az_offset_deg, cfg.el_offset_deg)
+    _runtime_state["last_commanded_az"] = round(az, 2)
+    _runtime_state["last_commanded_el"] = round(el, 2)
+    now_iso = utc_now_iso()
+
+    esp_ip = (cfg.esp32_ip or "").strip()
+    connected = False
+    status = "DISCONNECTED"
+    message = "ESP32 IP not configured. Waiting for prototype hardware connection."
+    data_source = "NO_HARDWARE"
+
+    if esp_ip:
+        try:
+            resp = requests.get(
+                f"http://{esp_ip}/move",
+                params={"az": servo_az, "el": servo_el},
+                timeout=2.5,
+            )
+            resp.raise_for_status()
+            connected = True
+            status = "OK"
+            message = f"Commanded ESP32 ({esp_ip}) to Servo Az={servo_az}°, El={servo_el}°."
+            data_source = "ESP32_HARDWARE"
+        except Exception as exc:
+            connected = False
+            status = "DISCONNECTED"
+            message = f"ESP32 unreachable at {esp_ip}: {exc}"
+            data_source = "ESP32_TIMEOUT"
+
+    motor_rec = MotorEventRecord(
+        timestamp=now_iso,
+        commanded_az=round(az, 2),
+        commanded_el=round(el, 2),
+        measured_az=None,
+        measured_el=None,
+        servo_az=servo_az,
+        servo_el=servo_el,
+        limit1=False,
+        limit2=False,
+        connected=connected,
+        status=status,
+        data_source=data_source,
+        is_simulated=False,
+    )
+    db.add(motor_rec)
+    db.commit()
+
+    if log_system_event:
+        _log_system_event(
+            db,
+            event_type="MOTOR_MOVE",
+            description=message,
+            data_source=data_source,
+            severity="INFO" if connected else "WARNING",
+            input_values={"sky_az": az, "sky_el": el},
+            output_values={"servo_az": servo_az, "servo_el": el, "connected": connected},
+        )
+
+    return {
+        "commanded_az": round(az, 2),
+        "commanded_el": round(el, 2),
+        "servo_az": servo_az,
+        "servo_el": servo_el,
+        "connected": connected,
+        "status": status,
+        "message": message,
+        "timestamp": now_iso,
+        "data_source": data_source,
+    }
+
+
+def run_tracking_daemon_tick() -> None:
+    """Single synchronous closed-loop tracking step executed by the background daemon."""
+    if not _runtime_state["tracking_active"]:
+        return
+
+    db = SessionLocal()
+    try:
+        cfg = _get_config(db)
+        if not cfg.auto_tracking_enabled:
+            _runtime_state["tracking_active"] = False
+            _log_system_event(
+                db,
+                event_type="TRACKING",
+                severity="WARNING",
+                description="Backend tracking daemon paused: auto-tracking safety interlock is disabled.",
+                data_source="TRACKING_DAEMON",
+            )
+            return
+
+        norad_id = _runtime_state["active_norad_id"]
+        pos = calculate_position(
+            db,
+            norad_id=norad_id,
+            latitude=cfg.latitude,
+            longitude=cfg.longitude,
+            elevation_m=cfg.elevation_m,
+        )
+
+        obs = ObservationRecord(
+            norad_id=pos["norad_id"],
+            satellite_name=pos["satellite"],
+            timestamp=pos["timestamp"],
+            azimuth=pos["azimuth"],
+            elevation=pos["elevation"],
+            distance_km=pos["distance_km"],
+            subpoint_lat=pos["subpoint_lat"],
+            subpoint_lon=pos["subpoint_lon"],
+            altitude_km=pos["altitude_km"],
+            visible=pos["visible"],
+            data_source=pos["data_source"],
+            is_simulated=False,
+        )
+        db.add(obs)
+        db.commit()
+
+        if not pos["visible"]:
+            _runtime_state["tracking_active"] = False
+            _log_system_event(
+                db,
+                event_type="SAT_PASS",
+                severity="INFO",
+                description=(
+                    f"Loss of Signal (LOS): {pos['satellite']} dropped below horizon "
+                    f"(El {pos['elevation']}°). Backend tracking daemon stopped."
+                ),
+                data_source="TRACKING_DAEMON",
+                output_values={"azimuth": pos["azimuth"], "elevation": pos["elevation"]},
+            )
+            return
+
+        _execute_antenna_move(
+            db,
+            cfg,
+            az=pos["azimuth"],
+            el=pos["elevation"],
+            log_system_event=False,
+        )
+        _runtime_state["daemon_last_tick"] = utc_now_iso()
+        _runtime_state["daemon_tick_count"] = int(_runtime_state["daemon_tick_count"]) + 1
+        _runtime_state["daemon_last_error"] = None
+    except Exception as exc:
+        _runtime_state["daemon_last_error"] = str(exc)
+    finally:
+        db.close()
+
+
+async def _tracking_daemon_loop() -> None:
+    """Autonomous background loop running every 3s regardless of active browser tab."""
+    _runtime_state["daemon_running"] = True
+    try:
+        while True:
+            if _runtime_state["tracking_active"]:
+                await asyncio.to_thread(run_tracking_daemon_tick)
+            await asyncio.sleep(3.0)
+    except asyncio.CancelledError:
+        _runtime_state["daemon_running"] = False
+        raise
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
-    yield
+    task = asyncio.create_task(_tracking_daemon_loop())
+    try:
+        yield
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
 
 
 app = FastAPI(
@@ -61,15 +253,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-# Runtime state (no fabricated sensor values)
-_runtime_state = {
-    "tracking_active": False,
-    "active_norad_id": 25544,
-    "last_commanded_az": None,
-    "last_commanded_el": None,
-    "last_esp32_telemetry": None,
-}
 
 
 def _get_config(db: Session) -> StationConfigRecord:
@@ -238,6 +421,10 @@ def get_tracking_state(db: Session = Depends(get_db)):
         "auto_tracking_enabled": cfg.auto_tracking_enabled,
         "last_commanded_az": _runtime_state["last_commanded_az"],
         "last_commanded_el": _runtime_state["last_commanded_el"],
+        "daemon_running": _runtime_state["daemon_running"],
+        "daemon_last_tick": _runtime_state["daemon_last_tick"],
+        "daemon_tick_count": _runtime_state["daemon_tick_count"],
+        "daemon_last_error": _runtime_state["daemon_last_error"],
     }
 
 
@@ -259,10 +446,12 @@ def start_tracking(norad_id: int = Query(...), db: Session = Depends(get_db)):
 
     _runtime_state["tracking_active"] = True
     _runtime_state["active_norad_id"] = norad_id
+    _runtime_state["daemon_tick_count"] = 0
+    _runtime_state["daemon_last_error"] = None
     _log_system_event(
         db,
         event_type="SAT_PASS",
-        description=f"Started tracking {pos['satellite']} (NORAD {norad_id}) at Az {pos['azimuth']}°, El {pos['elevation']}°.",
+        description=f"Started autonomous backend tracking for {pos['satellite']} (NORAD {norad_id}) at Az {pos['azimuth']}°, El {pos['elevation']}°.",
         data_source="CELESTRAK_SKYFIELD",
         input_values={"norad_id": norad_id},
         output_values={"azimuth": pos["azimuth"], "elevation": pos["elevation"]},
@@ -292,74 +481,7 @@ def move_antenna(req: AntennaMoveRequest, db: Session = Depends(get_db)):
     if req.el <= 0 and not req.bypass_horizon_check:
         raise HTTPException(status_code=400, detail="Refusing to command antenna below horizon (El <= 0°).")
 
-    servo_az, servo_el = sky_to_servo(req.az, req.el, cfg.az_offset_deg, cfg.el_offset_deg)
-    _runtime_state["last_commanded_az"] = round(req.az, 2)
-    _runtime_state["last_commanded_el"] = round(req.el, 2)
-    now_iso = utc_now_iso()
-
-    esp_ip = (cfg.esp32_ip or "").strip()
-    connected = False
-    status = "DISCONNECTED"
-    message = "ESP32 IP not configured. Waiting for prototype hardware connection."
-    data_source = "NO_HARDWARE"
-
-    if esp_ip:
-        try:
-            resp = requests.get(
-                f"http://{esp_ip}/move",
-                params={"az": servo_az, "el": servo_el},
-                timeout=2.5,
-            )
-            resp.raise_for_status()
-            connected = True
-            status = "OK"
-            message = f"Commanded ESP32 ({esp_ip}) to Servo Az={servo_az}°, El={servo_el}°."
-            data_source = "ESP32_HARDWARE"
-        except Exception as exc:
-            connected = False
-            status = "DISCONNECTED"
-            message = f"ESP32 unreachable at {esp_ip}: {exc}"
-            data_source = "ESP32_TIMEOUT"
-
-    motor_rec = MotorEventRecord(
-        timestamp=now_iso,
-        commanded_az=round(req.az, 2),
-        commanded_el=round(req.el, 2),
-        measured_az=None,
-        measured_el=None,
-        servo_az=servo_az,
-        servo_el=servo_el,
-        limit1=False,
-        limit2=False,
-        connected=connected,
-        status=status,
-        data_source=data_source,
-        is_simulated=False,
-    )
-    db.add(motor_rec)
-    db.commit()
-
-    _log_system_event(
-        db,
-        event_type="MOTOR_MOVE",
-        description=message,
-        data_source=data_source,
-        severity="INFO" if connected else "WARNING",
-        input_values={"sky_az": req.az, "sky_el": req.el},
-        output_values={"servo_az": servo_az, "servo_el": servo_el, "connected": connected},
-    )
-
-    return {
-        "commanded_az": round(req.az, 2),
-        "commanded_el": round(req.el, 2),
-        "servo_az": servo_az,
-        "servo_el": servo_el,
-        "connected": connected,
-        "status": status,
-        "message": message,
-        "timestamp": now_iso,
-        "data_source": data_source,
-    }
+    return _execute_antenna_move(db, cfg, req.az, req.el, log_system_event=True)
 
 
 @app.get("/api/antenna/status", response_model=AntennaStatusResponse)

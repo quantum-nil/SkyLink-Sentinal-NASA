@@ -167,6 +167,10 @@ export const api = {
       auto_tracking_enabled: boolean;
       last_commanded_az: number | null;
       last_commanded_el: number | null;
+      daemon_running: boolean;
+      daemon_last_tick: string | null;
+      daemon_tick_count: number;
+      daemon_last_error: string | null;
     }>("/api/tracking/state"),
   setActiveSatellite: (noradId: number) =>
     fetchJson<{ active_norad_id: number }>(`/api/satellite/active?norad_id=${noradId}`, {

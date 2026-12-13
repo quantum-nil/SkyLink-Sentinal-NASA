@@ -32,6 +32,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [config, setConfig] = useState<StationConfig | null>(null);
   const [hwConnected, setHwConnected] = useState<boolean>(false);
   const [backendOnline, setBackendOnline] = useState<boolean>(true);
+  const [trackingLive, setTrackingLive] = useState<{ active: boolean; noradId: number }>({
+    active: false,
+    noradId: 25544,
+  });
 
   // Settings form state
   const [lat, setLat] = useState("22.5726");
@@ -53,7 +57,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const refreshStatus = async () => {
     try {
-      const [cfg, ant] = await Promise.all([api.getConfig(), api.getAntennaStatus()]);
+      const [cfg, ant, trk] = await Promise.all([
+        api.getConfig(),
+        api.getAntennaStatus(),
+        api.getTrackingState(),
+      ]);
       setConfig(cfg);
       setLat(String(cfg.latitude));
       setLon(String(cfg.longitude));
@@ -61,6 +69,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       setEspIp(cfg.esp32_ip || "");
       setFreq(String(cfg.default_frequency_ghz));
       setHwConnected(ant.connected);
+      setTrackingLive({ active: trk.tracking_active, noradId: trk.active_norad_id });
       setBackendOnline(true);
     } catch {
       setBackendOnline(false);
@@ -126,6 +135,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         {/* Right Status Pills & Settings */}
         <div className="flex items-center gap-2 shrink-0">
+          {trackingLive.active && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#2A835F]/40 px-2.5 py-1 text-[11px] font-semibold text-[#c8e3cc] ring-1 ring-[#8BBB92]/50 backdrop-blur-md">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#8BBB92] animate-pulse" />
+              TRACKING #{trackingLive.noradId}
+            </span>
+          )}
           <span
             className={`hidden md:inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 backdrop-blur-md ${
               backendOnline

@@ -39,6 +39,11 @@ export default function MissionControlPage() {
   const [position, setPosition] = useState<SatellitePosition | null>(null);
   const [passes, setPasses] = useState<PassInfo[]>([]);
   const [trackingActive, setTrackingActive] = useState(false);
+  const [daemonInfo, setDaemonInfo] = useState<{
+    running: boolean;
+    tickCount: number;
+    lastTick: string | null;
+  }>({ running: false, tickCount: 0, lastTick: null });
   const [history, setHistory] = useState<TelemetryPoint[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -65,6 +70,11 @@ export default function MissionControlPage() {
         ]);
         setPosition(pos);
         setTrackingActive(trk.tracking_active && trk.active_norad_id === noradId);
+        setDaemonInfo({
+          running: trk.daemon_running,
+          tickCount: trk.daemon_tick_count,
+          lastTick: trk.daemon_last_tick,
+        });
         setError(null);
 
         const timeLabel = new Date(pos.timestamp).toISOString().slice(11, 19);
@@ -80,15 +90,6 @@ export default function MissionControlPage() {
           ];
           return next.slice(-30);
         });
-
-        // If tracking is active and satellite is visible, forward move command
-        if (trk.tracking_active && trk.active_norad_id === noradId && pos.visible) {
-          try {
-            await api.moveAntenna(pos.azimuth, pos.elevation);
-          } catch {
-            // Hardware may be disconnected; handled gracefully on Hardware page
-          }
-        }
       } catch (err) {
         setError(err instanceof Error ? err.message : "Unable to fetch satellite data");
       } finally {
@@ -356,7 +357,11 @@ export default function MissionControlPage() {
                     trackingActive ? "bg-emerald-400 animate-pulse" : "bg-slate-500"
                   }`}
                 />
-                Tracking: {trackingActive ? "ON" : "OFF"}
+                {trackingActive
+                  ? `Daemon Tracking (${daemonInfo.tickCount} ticks)`
+                  : daemonInfo.running
+                  ? "Tracking: OFF (Daemon Ready)"
+                  : "Tracking: OFF"}
               </span>
 
               <button
