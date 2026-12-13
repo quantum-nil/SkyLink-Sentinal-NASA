@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import { CloudRain, Radio, AlertTriangle, CheckCircle2, RefreshCw, MapPin, CalendarClock } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -18,6 +19,11 @@ import {
 } from "recharts";
 import { api, WeatherAnalysis, WeatherForecastResponse } from "@/lib/api";
 import { WeatherRadarOverlay } from "@/components/WeatherRadarOverlay";
+
+const WeatherSurface3D = dynamic(
+  () => import("@/components/WeatherSurface3D").then((m) => m.WeatherSurface3D),
+  { ssr: false }
+);
 
 const RAIN_PRESETS = [
   { label: "Clear (0 mm/h)", value: 0 },
@@ -40,6 +46,7 @@ export default function WeatherIntelligencePage() {
   const [result, setResult] = useState<WeatherAnalysis | null>(null);
   const [forecast, setForecast] = useState<WeatherForecastResponse | null>(null);
   const [liveWeatherNote, setLiveWeatherNote] = useState<string | null>(null);
+  const [chartMode, setChartMode] = useState<"2D" | "3D">("3D");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -405,41 +412,69 @@ export default function WeatherIntelligencePage() {
         </section>
       </div>
 
-      {/* Attenuation Curve */}
+      {/* Attenuation Curve / 3D Surface */}
       <section className="rounded-xl liquid-glass p-5">
-        <h2 className="text-sm font-semibold text-white mb-4">
-          Rain Fade Sensitivity Curve at {frequencyGhz} GHz, {elevationDeg}° Elevation
-        </h2>
-        <div className="h-64 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={curveData}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#12544F" />
-              <XAxis dataKey="rain" stroke="#94a3b8" fontSize={11} />
-              <YAxis stroke="#94a3b8" fontSize={11} unit=" dB" />
-              <Tooltip
-                contentStyle={{
-                  backgroundColor: "#092328",
-                  borderColor: "#2A835F",
-                  color: "#f8fafc",
-                }}
-              />
-              <ReferenceLine
-                y={linkMarginDb}
-                stroke="#ef4444"
-                strokeDasharray="4 4"
-                label={{ value: `Link Margin (${linkMarginDb} dB)`, fill: "#fca5a5", fontSize: 11 }}
-              />
-              <Area
-                type="monotone"
-                dataKey="attenuation"
-                name="Attenuation (dB)"
-                stroke="#8BBB92"
-                fill="#12544F"
-                fillOpacity={0.25}
-              />
-            </AreaChart>
-          </ResponsiveContainer>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <h2 className="text-sm font-semibold text-white">
+            Rain Fade Attenuation ({frequencyGhz} GHz, {elevationDeg}° Elevation)
+          </h2>
+          <div className="inline-flex rounded-full border border-white/15 bg-black/30 p-0.5 text-[11px]">
+            {(["2D", "3D"] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setChartMode(m)}
+                className={`rounded-full px-2.5 py-0.5 font-semibold transition-colors ${
+                  chartMode === m
+                    ? "bg-[#2A835F] text-white"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                {m}
+              </button>
+            ))}
+          </div>
         </div>
+        {chartMode === "3D" ? (
+          <WeatherSurface3D
+            frequencyGhz={frequencyGhz}
+            linkMarginDb={linkMarginDb}
+            currentRainRate={rainRate}
+            currentElevation={elevationDeg}
+            currentAttenuationDb={result?.attenuation_db ?? null}
+          />
+        ) : (
+          <div className="h-64 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={curveData}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#12544F" />
+                <XAxis dataKey="rain" stroke="#94a3b8" fontSize={11} />
+                <YAxis stroke="#94a3b8" fontSize={11} unit=" dB" />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: "#092328",
+                    borderColor: "#2A835F",
+                    color: "#f8fafc",
+                  }}
+                />
+                <ReferenceLine
+                  y={linkMarginDb}
+                  stroke="#ef4444"
+                  strokeDasharray="4 4"
+                  label={{ value: `Link Margin (${linkMarginDb} dB)`, fill: "#fca5a5", fontSize: 11 }}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="attenuation"
+                  name="Attenuation (dB)"
+                  stroke="#8BBB92"
+                  fill="#12544F"
+                  fillOpacity={0.25}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        )}
       </section>
 
       {/* Live Precipitation Radar & 24h Forecast Timeline */}

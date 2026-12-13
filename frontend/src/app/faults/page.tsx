@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import {
   ShieldAlert,
   CheckCircle2,
@@ -23,6 +24,11 @@ import {
   Legend,
 } from "recharts";
 import { api, DiagnosisResult } from "@/lib/api";
+
+const AnomalyLandscape3D = dynamic(
+  () => import("@/components/AnomalyLandscape3D").then((m) => m.AnomalyLandscape3D),
+  { ssr: false }
+);
 
 interface FaultHistoryItem {
   id: number;
@@ -49,6 +55,7 @@ export default function FaultIntelligencePage() {
     timestamp: string;
   } | null>(null);
   const [loading, setLoading] = useState(false);
+  const [timelineMode, setTimelineMode] = useState<"2D" | "3D">("3D");
   const [error, setError] = useState<string | null>(null);
 
   const loadHistory = useCallback(async () => {
@@ -425,20 +432,48 @@ export default function FaultIntelligencePage() {
         </section>
       </div>
 
-      {/* Anomaly Detection Marker Timeline */}
+      {/* Anomaly Detection Marker Timeline (2D / 3D Toggle) */}
       <section className="rounded-xl liquid-glass p-5">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
           <h2 className="text-base font-semibold text-white">
             Anomaly Detection Timeline (Severity &amp; Pointing Error)
           </h2>
-          <span className="text-xs text-slate-400">
-            Red markers highlight detected faults / anomalies across diagnosis runs
-          </span>
+          <div className="flex items-center gap-3">
+            <span className="text-xs text-slate-400 hidden sm:inline">
+              Red pillars/markers highlight detected faults
+            </span>
+            <div className="inline-flex rounded-full border border-white/15 bg-black/30 p-0.5 text-[11px]">
+              {(["2D", "3D"] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setTimelineMode(m)}
+                  className={`rounded-full px-2.5 py-0.5 font-semibold transition-colors ${
+                    timelineMode === m
+                      ? "bg-[#2A835F] text-white"
+                      : "text-slate-300 hover:text-white"
+                  }`}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
         {anomalyTimeline.length === 0 ? (
           <div className="liquid-glass-tile p-6 text-center text-sm text-slate-400">
             Run a diagnosis or test scenario to visualize anomaly markers over time.
           </div>
+        ) : timelineMode === "3D" ? (
+          <AnomalyLandscape3D
+            items={anomalyTimeline.map((a) => ({
+              label: a.time,
+              value: Math.max(10, a.severityScore),
+              isAnomaly: a.isAnomaly,
+            }))}
+            maxVal={100}
+            legendText="X: Diagnosis Run • Y: Severity Score • Red: Anomaly"
+          />
         ) : (
           <div className="h-60 w-full">
             <ResponsiveContainer width="100%" height="100%">

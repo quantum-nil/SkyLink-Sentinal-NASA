@@ -39,6 +39,11 @@ const EarthGlobe3D = dynamic(
   }
 );
 
+const SkyDome3D = dynamic(
+  () => import("@/components/SkyDome3D").then((m) => m.SkyDome3D),
+  { ssr: false }
+);
+
 interface TelemetryPoint {
   time: string;
   azimuth: number;
@@ -61,6 +66,7 @@ export default function MissionControlPage() {
   }>({ running: false, tickCount: 0, lastTick: null });
   const [history, setHistory] = useState<TelemetryPoint[]>([]);
   const [loading, setLoading] = useState(true);
+  const [skyViewMode, setSkyViewMode] = useState<"2D" | "3D">("3D");
   const [error, setError] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
 
@@ -421,27 +427,56 @@ export default function MissionControlPage() {
           </div>
         </section>
 
-        {/* Sky Polar Plot */}
+        {/* Sky Polar Plot / 3D Sky Dome */}
         <section className="rounded-xl liquid-glass p-5 flex flex-col items-center justify-between">
-          <div className="w-full flex items-center justify-between pb-2">
+          <div className="w-full flex items-center justify-between pb-2 gap-2">
             <h2 className="text-sm font-semibold text-white flex items-center gap-2">
               <Compass className="h-4 w-4 text-[#8BBB92]" aria-hidden="true" />
-              Sky / Compass View
+              Sky View
             </h2>
-            {nextPass && (
-              <span className="text-[11px] text-[#8BBB92]">
-                Next Max El: {nextPass.max_elevation_deg}°
-              </span>
-            )}
+            <div className="flex items-center gap-2">
+              {nextPass && (
+                <span className="text-[11px] text-[#8BBB92] hidden sm:inline">
+                  Max El: {nextPass.max_elevation_deg}°
+                </span>
+              )}
+              <div className="inline-flex rounded-full border border-white/15 bg-black/30 p-0.5 text-[11px]">
+                {(["2D", "3D"] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setSkyViewMode(m)}
+                    className={`rounded-full px-2.5 py-0.5 font-semibold transition-colors ${
+                      skyViewMode === m
+                        ? "bg-[#2A835F] text-white"
+                        : "text-slate-300 hover:text-white"
+                    }`}
+                  >
+                    {m}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
-          <SkyPolarPlot
-            azimuthDeg={position?.azimuth ?? 0}
-            elevationDeg={position?.elevation ?? 0}
-            visible={position?.visible ?? false}
-            aosAzDeg={nextPass?.aos_azimuth_deg}
-            losAzDeg={nextPass?.los_azimuth_deg}
-            maxElDeg={nextPass?.max_elevation_deg}
-          />
+          {skyViewMode === "3D" ? (
+            <SkyDome3D
+              azimuthDeg={position?.azimuth ?? 0}
+              elevationDeg={position?.elevation ?? 0}
+              visible={position?.visible ?? false}
+              aosAzDeg={nextPass?.aos_azimuth_deg}
+              losAzDeg={nextPass?.los_azimuth_deg}
+              maxElDeg={nextPass?.max_elevation_deg}
+            />
+          ) : (
+            <SkyPolarPlot
+              azimuthDeg={position?.azimuth ?? 0}
+              elevationDeg={position?.elevation ?? 0}
+              visible={position?.visible ?? false}
+              aosAzDeg={nextPass?.aos_azimuth_deg}
+              losAzDeg={nextPass?.los_azimuth_deg}
+              maxElDeg={nextPass?.max_elevation_deg}
+            />
+          )}
         </section>
       </div>
 

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import { History, Download, RefreshCw } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -14,6 +15,11 @@ import {
   Legend,
 } from "recharts";
 import { api, SystemEvent } from "@/lib/api";
+
+const AnomalyLandscape3D = dynamic(
+  () => import("@/components/AnomalyLandscape3D").then((m) => m.AnomalyLandscape3D),
+  { ssr: false }
+);
 
 const EVENT_TYPES = [
   "ALL",
@@ -32,6 +38,7 @@ export default function OperationsHistoryPage() {
   const [events, setEvents] = useState<SystemEvent[]>([]);
   const [eventType, setEventType] = useState<string>("ALL");
   const [severity, setSeverity] = useState<string>("ALL");
+  const [chartMode, setChartMode] = useState<"2D" | "3D">("3D");
   const [loading, setLoading] = useState(true);
 
   const loadEvents = useCallback(async () => {
@@ -124,20 +131,48 @@ export default function OperationsHistoryPage() {
         </div>
       </div>
 
-      {/* Events Over Time Chart */}
+      {/* Events Over Time Chart (2D / 3D Toggle) */}
       <section className="rounded-xl liquid-glass p-5">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
           <h2 className="text-base font-semibold text-white">
             Operations Events Over Time (Total vs Alerts)
           </h2>
-          <span className="text-xs text-slate-400">
-            Grouped chronologically per minute from SQLite audit log
-          </span>
+          <div className="flex items-center gap-3">
+            <span className="text-xs text-slate-400 hidden sm:inline">
+              Grouped per minute from SQLite audit log
+            </span>
+            <div className="inline-flex rounded-full border border-white/15 bg-black/30 p-0.5 text-[11px]">
+              {(["2D", "3D"] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setChartMode(m)}
+                  className={`rounded-full px-2.5 py-0.5 font-semibold transition-colors ${
+                    chartMode === m
+                      ? "bg-[#2A835F] text-white"
+                      : "text-slate-300 hover:text-white"
+                  }`}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
         {eventsOverTime.length === 0 ? (
           <div className="liquid-glass-tile p-6 text-center text-sm text-slate-400">
             No operations recorded yet to chart over time.
           </div>
+        ) : chartMode === "3D" ? (
+          <AnomalyLandscape3D
+            items={eventsOverTime.map((b) => ({
+              label: b.time,
+              value: b.total,
+              alertValue: b.alerts,
+              isAnomaly: false,
+            }))}
+            legendText="X: Time • Green: Total Events • Red: Warning/Critical Alerts"
+          />
         ) : (
           <div className="h-56 w-full">
             <ResponsiveContainer width="100%" height="100%">

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import {
   Cpu,
   Wifi,
@@ -25,6 +26,11 @@ import {
 import { api, AntennaStatus } from "@/lib/api";
 import { AzimuthPolarGauge, ElevationSemiGauge } from "@/components/ServoGauges";
 
+const AntennaDish3D = dynamic(
+  () => import("@/components/AntennaDish3D").then((m) => m.AntennaDish3D),
+  { ssr: false }
+);
+
 interface HistoryPoint {
   time: string;
   commanded_az: number;
@@ -41,6 +47,7 @@ export default function HardwareMonitoringPage() {
   const [azOffset, setAzOffset] = useState<number>(0);
   const [elOffset, setElOffset] = useState<number>(0);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
+  const [gaugeMode, setGaugeMode] = useState<"2D" | "3D">("3D");
   const [error, setError] = useState<string | null>(null);
 
   const pollStatus = useCallback(async () => {
@@ -176,22 +183,50 @@ export default function HardwareMonitoringPage() {
       {/* Dual Servo Gauges + Motor Health & Manual Jog */}
       <div className="grid gap-6 lg:grid-cols-2">
         <section className="rounded-xl liquid-glass p-5 space-y-4">
-          <h2 className="text-base font-semibold text-white">
-            Dual-Axis Polar &amp; Semi-Circle Servo Gauges
-          </h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-base font-semibold text-white">
+              Antenna Position &amp; Servo Visualizer
+            </h2>
+            <div className="inline-flex rounded-full border border-white/15 bg-black/30 p-0.5 text-[11px]">
+              {(["2D", "3D"] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setGaugeMode(m)}
+                  className={`rounded-full px-2.5 py-0.5 font-semibold transition-colors ${
+                    gaugeMode === m
+                      ? "bg-[#2A835F] text-white"
+                      : "text-slate-300 hover:text-white"
+                  }`}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
+          </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            <AzimuthPolarGauge
-              commandedAz={status?.commanded_az ?? null}
+          {gaugeMode === "3D" ? (
+            <AntennaDish3D
+              commandedAz={status?.commanded_az ?? jogAz}
+              commandedEl={status?.commanded_el ?? jogEl}
               measuredAz={status?.measured_az ?? null}
-              connected={connected}
-            />
-            <ElevationSemiGauge
-              commandedEl={status?.commanded_el ?? null}
               measuredEl={status?.measured_el ?? null}
               connected={connected}
             />
-          </div>
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <AzimuthPolarGauge
+                commandedAz={status?.commanded_az ?? null}
+                measuredAz={status?.measured_az ?? null}
+                connected={connected}
+              />
+              <ElevationSemiGauge
+                commandedEl={status?.commanded_el ?? null}
+                measuredEl={status?.measured_el ?? null}
+                connected={connected}
+              />
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-4 pt-1">
             <div className="liquid-glass-tile p-3.5 flex items-center justify-between">
