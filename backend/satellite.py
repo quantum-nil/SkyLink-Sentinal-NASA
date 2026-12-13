@@ -240,3 +240,59 @@ def calculate_upcoming_passes(
         "tle_epoch": record.tle_epoch,
         "data_source": "CELESTRAK_SKYFIELD",
     }
+
+
+def calculate_ground_track(
+    db: Session,
+    norad_id: int,
+    latitude: float,
+    longitude: float,
+    minutes_back: int = 15,
+    minutes_ahead: int = 75,
+    step_seconds: int = 60,
+) -> dict:
+    """Compute real past & future orbital ground-track subpoints and coverage footprint radius."""
+    record = get_or_refresh_tle(db, norad_id)
+    satellite = EarthSatellite(record.tle_line1, record.tle_line2, record.name, _ts)
+
+    now = datetime.now(timezone.utc)
+    t_now = _ts.from_datetime(now)
+    geo_now = satellite.at(t_now)
+    sub_now = wgs84.subpoint(geo_now)
+    alt_km = float(sub_now.elevation.km)
+
+    # Geometric horizon footprint half-angle on spherical Earth (R_E = 6371 km)
+    r_earth_km = 6371.0
+    ratio = max(-1.0, min(1.0, r_earth_km / (r_earth_km + max(alt_km, 1.0))))
+    footprint_radius_deg = round(math.degrees(math.acos(ratio)), 2)
+
+    points = []
+    total_back = max(0, minutes_back * 60)
+    total_ahead = max(60, minutes_ahead * 60)
+    for offset_sec in range(-total_back, total_ahead + 1, step_seconds):
+        dt = now + timedelta(seconds=offset_sec)
+        t = _ts.from_datetime(dt)
+        sub = wgs84.subpoint(satellite.at(t))
+        points.append(
+            {
+                "lat": round(float(sub.latitude.degrees), 3),
+                "lon": round(float(sub.longitude.degrees), 3),
+                "alt_km": round(float(sub.elevation.km), 2),
+                "timestamp": dt.isoformat().replace("+00:00", "Z"),
+                "is_future": offset_sec >= 0,
+            }
+        )
+
+    return {
+        "norad_id": norad_id,
+        "satellite": record.name,
+        "current": {
+            "lat": round(float(sub_now.latitude.degrees), 4),
+            "lon": round(float(sub_now.longitude.degrees), 4),
+            "alt_km": round(alt_km, 2),
+        },
+        "footprint_radius_deg": footprint_radius_deg,
+        "station": {"lat": latitude, "lon": longitude},
+        "track": points,
+        "data_source": "CELESTRAK_SKYFIELD",
+    }

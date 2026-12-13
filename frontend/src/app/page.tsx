@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import {
   Radar,
   Play,
@@ -11,6 +12,7 @@ import {
   EyeOff,
   Compass,
   Satellite,
+  Globe,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -22,8 +24,20 @@ import {
   Tooltip,
   Legend,
 } from "recharts";
-import { api, PassInfo, SatellitePosition, SatelliteSummary } from "@/lib/api";
+import { api, GroundTrackResponse, PassInfo, SatellitePosition, SatelliteSummary } from "@/lib/api";
 import { SkyPolarPlot } from "@/components/SkyPolarPlot";
+
+const EarthGlobe3D = dynamic(
+  () => import("@/components/EarthGlobe3D").then((m) => m.EarthGlobe3D),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-[340px] flex items-center justify-center text-xs text-slate-400">
+        Initializing 3D WebGL Orbital Globe...
+      </div>
+    ),
+  }
+);
 
 interface TelemetryPoint {
   time: string;
@@ -37,6 +51,7 @@ export default function MissionControlPage() {
   const [selectedNorad, setSelectedNorad] = useState<number>(25544);
   const [customNorad, setCustomNorad] = useState<string>("");
   const [position, setPosition] = useState<SatellitePosition | null>(null);
+  const [groundTrack, setGroundTrack] = useState<GroundTrackResponse | null>(null);
   const [passes, setPasses] = useState<PassInfo[]>([]);
   const [trackingActive, setTrackingActive] = useState(false);
   const [daemonInfo, setDaemonInfo] = useState<{
@@ -108,6 +123,15 @@ export default function MissionControlPage() {
     }
   }, []);
 
+  const fetchGroundTrack = useCallback(async (noradId: number) => {
+    try {
+      const gt = await api.getGroundTrack(noradId, 15, 75);
+      setGroundTrack(gt);
+    } catch {
+      setGroundTrack(null);
+    }
+  }, []);
+
   useEffect(() => {
     loadSatellites();
   }, [loadSatellites]);
@@ -118,12 +142,19 @@ export default function MissionControlPage() {
     api.setActiveSatellite(selectedNorad).catch(() => {});
     fetchPositionAndTracking(selectedNorad, true);
     fetchPasses(selectedNorad);
+    fetchGroundTrack(selectedNorad);
 
     const interval = setInterval(() => {
       fetchPositionAndTracking(selectedNorad, false);
     }, 3000);
-    return () => clearInterval(interval);
-  }, [selectedNorad, fetchPositionAndTracking, fetchPasses]);
+    const trackInterval = setInterval(() => {
+      fetchGroundTrack(selectedNorad);
+    }, 30000);
+    return () => {
+      clearInterval(interval);
+      clearInterval(trackInterval);
+    };
+  }, [selectedNorad, fetchPositionAndTracking, fetchPasses, fetchGroundTrack]);
 
   const handleSelectCustom = (e: React.FormEvent) => {
     e.preventDefault();
@@ -413,6 +444,27 @@ export default function MissionControlPage() {
           />
         </section>
       </div>
+
+      {/* Interactive 3D Orbital Globe & Coverage Footprint */}
+      <section className="rounded-xl liquid-glass p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <h2 className="text-base font-semibold text-white flex items-center gap-2">
+            <Globe className="h-4 w-4 text-[#8BBB92]" aria-hidden="true" />
+            3D Orbital Globe &amp; Coverage Footprint
+          </h2>
+          <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-300">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full bg-[#8BBB92]" />
+              Satellite &amp; Footprint
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full bg-sky-400" />
+              Predicted Orbit &amp; Station
+            </span>
+          </div>
+        </div>
+        <EarthGlobe3D trackData={groundTrack} visible={position?.visible ?? false} />
+      </section>
 
       {/* Live Charts */}
       <div className="grid gap-6 lg:grid-cols-2">

@@ -39,7 +39,7 @@ from models import (
     WeatherAnalyzeRequest,
     WeatherAnalyzeResponse,
 )
-from satellite import DEFAULT_SATELLITES, calculate_position, calculate_upcoming_passes
+from satellite import DEFAULT_SATELLITES, calculate_ground_track, calculate_position, calculate_upcoming_passes
 from weather import calculate_weather_risk, fetch_live_open_meteo_rain
 
 
@@ -410,6 +410,27 @@ def get_satellite_passes(
         )
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Failed to compute passes: {exc}")
+
+
+@app.get("/api/satellite/{norad_id}/track")
+def get_satellite_ground_track(
+    norad_id: int,
+    minutes_back: int = Query(15, ge=0, le=90),
+    minutes_ahead: int = Query(75, ge=10, le=180),
+    db: Session = Depends(get_db),
+):
+    cfg = _get_config(db)
+    try:
+        return calculate_ground_track(
+            db,
+            norad_id=norad_id,
+            latitude=cfg.latitude,
+            longitude=cfg.longitude,
+            minutes_back=minutes_back,
+            minutes_ahead=minutes_ahead,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Failed to compute ground track: {exc}")
 
 
 @app.get("/api/tracking/state")

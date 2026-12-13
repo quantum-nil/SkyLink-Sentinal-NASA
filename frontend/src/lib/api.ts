@@ -30,6 +30,31 @@ export interface SatellitePosition {
   is_simulated: boolean;
 }
 
+export interface GroundTrackPoint {
+  lat: number;
+  lon: number;
+  alt_km: number;
+  timestamp: string;
+  is_future: boolean;
+}
+
+export interface GroundTrackResponse {
+  norad_id: number;
+  satellite: string;
+  current: {
+    lat: number;
+    lon: number;
+    alt_km: number;
+  };
+  footprint_radius_deg: number;
+  station: {
+    lat: number;
+    lon: number;
+  };
+  track: GroundTrackPoint[];
+  data_source: string;
+}
+
 export interface PassInfo {
   pass_id: string;
   norad_id: number;
@@ -157,6 +182,10 @@ export const api = {
   getSatellite: (noradId: number, record = false, forceRefresh = false) =>
     fetchJson<SatellitePosition>(
       `/api/satellite/${noradId}?record=${record}&force_refresh=${forceRefresh}`
+    ),
+  getGroundTrack: (noradId: number, minutesBack = 15, minutesAhead = 75) =>
+    fetchJson<GroundTrackResponse>(
+      `/api/satellite/${noradId}/track?minutes_back=${minutesBack}&minutes_ahead=${minutesAhead}`
     ),
   getPasses: (noradId: number, hours = 24, forceRefresh = false) =>
     fetchJson<PassesResponse>(`/api/passes/${noradId}?hours=${hours}&force_refresh=${forceRefresh}`),
