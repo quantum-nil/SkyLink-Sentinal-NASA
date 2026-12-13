@@ -44,3 +44,36 @@ def test_weather_analyze_and_events_export():
     csv_resp = client.get("/api/events/export")
     assert csv_resp.status_code == 200
     assert "event_id,timestamp_utc" in csv_resp.text
+
+
+def test_cross_page_active_satellite_and_weather_fault_coupling():
+    # 1. Set active satellite
+    sat_resp = client.post("/api/satellite/active?norad_id=25338")
+    assert sat_resp.status_code == 200
+    assert sat_resp.json()["active_norad_id"] == 25338
+    trk = client.get("/api/tracking/state").json()
+    assert trk["active_norad_id"] == 25338
+
+    # 2. Record heavy rain weather analysis
+    wx_resp = client.post(
+        "/api/weather/analyze",
+        json={"rain_mm_h": 65.0, "frequency_ghz": 14.0, "elevation_deg": 25.0, "link_margin_db": 10.0},
+    )
+    assert wx_resp.status_code == 200
+    wx_data = wx_resp.json()
+    assert wx_data["risk"] == "HIGH"
+
+    latest = client.get("/api/weather/latest").json()
+    assert latest["available"] is True
+    assert latest["latest"]["risk"] == "HIGH"
+
+    # 3. Run diagnosis WITHOUT specifying weather_risk -> must pull HIGH from SQLite
+    diag_resp = client.post(
+        "/api/diagnosis/run",
+        json={"actuator_status": "OK", "target_az": 100.0, "actual_az": 100.5, "is_test_injection": False},
+    )
+    assert diag_resp.status_code == 200
+    diag = diag_resp.json()
+    assert diag["evaluated_inputs"]["weather_risk"] == "HIGH"
+    assert diag["evaluated_inputs"]["attenuation_db"] == wx_data["attenuation_db"]
+    assert diag["cause"] == "WEATHER_ATTENUATION"

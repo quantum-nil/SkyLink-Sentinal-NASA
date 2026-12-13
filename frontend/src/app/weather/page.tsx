@@ -26,6 +26,8 @@ export default function WeatherIntelligencePage() {
   const [rainRate, setRainRate] = useState<number>(10);
   const [frequencyGhz, setFrequencyGhz] = useState<number>(12.0);
   const [elevationDeg, setElevationDeg] = useState<number>(35.0);
+  const [autoSyncElevation, setAutoSyncElevation] = useState<boolean>(true);
+  const [syncedSat, setSyncedSat] = useState<{ name: string; noradId: number; elevation: number } | null>(null);
   const [linkMarginDb, setLinkMarginDb] = useState<number>(12.0);
   const [polarization, setPolarization] = useState<string>("circular");
   const [dataSource, setDataSource] = useState<string>("USER_INPUT");
@@ -63,9 +65,30 @@ export default function WeatherIntelligencePage() {
   };
 
   useEffect(() => {
-    runAnalysis();
+    if (!autoSyncElevation) return;
+    let cancelled = false;
+
+    const syncElevation = async () => {
+      try {
+        const trk = await api.getTrackingState();
+        const pos = await api.getSatellite(trk.active_norad_id || 25544);
+        if (cancelled) return;
+        setSyncedSat({ name: pos.satellite, noradId: pos.norad_id, elevation: pos.elevation });
+        setElevationDeg(pos.elevation);
+        await runAnalysis(rainRate, frequencyGhz, pos.elevation, linkMarginDb, polarization, dataSource);
+      } catch {
+        // Fallback: keep current elevation if satellite lookup temporarily fails
+      }
+    };
+
+    syncElevation();
+    const id = setInterval(syncElevation, 5000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [autoSyncElevation]);
 
   const handleFetchLiveWeather = async () => {
     setError(null);
@@ -209,9 +232,20 @@ export default function WeatherIntelligencePage() {
             </div>
 
             <div>
-              <label htmlFor="wx-el" className="block text-xs font-medium text-slate-300">
-                Satellite Elevation (°)
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="wx-el" className="block text-xs font-medium text-slate-300">
+                  Satellite Elevation (°)
+                </label>
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-[#8BBB92] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={autoSyncElevation}
+                    onChange={(e) => setAutoSyncElevation(e.target.checked)}
+                    className="accent-[#8BBB92]"
+                  />
+                  Auto-sync Skyfield
+                </label>
+              </div>
               <input
                 id="wx-el"
                 type="number"
@@ -219,9 +253,18 @@ export default function WeatherIntelligencePage() {
                 max={90}
                 step={0.5}
                 value={elevationDeg}
-                onChange={(e) => setElevationDeg(Number(e.target.value))}
-                className="liquid-input mt-1 w-full px-3 py-2 text-sm"
+                disabled={autoSyncElevation}
+                onChange={(e) => {
+                  setAutoSyncElevation(false);
+                  setElevationDeg(Number(e.target.value));
+                }}
+                className="liquid-input mt-1 w-full px-3 py-2 text-sm disabled:opacity-75"
               />
+              {autoSyncElevation && syncedSat && (
+                <div className="mt-1 text-[11px] text-[#8BBB92]">
+                  Synced to {syncedSat.name} (NORAD {syncedSat.noradId}): {syncedSat.elevation.toFixed(2)}°
+                </div>
+              )}
             </div>
 
             <div>

@@ -168,6 +168,10 @@ export const api = {
       last_commanded_az: number | null;
       last_commanded_el: number | null;
     }>("/api/tracking/state"),
+  setActiveSatellite: (noradId: number) =>
+    fetchJson<{ active_norad_id: number }>(`/api/satellite/active?norad_id=${noradId}`, {
+      method: "POST",
+    }),
   startTracking: (noradId: number) =>
     fetchJson<{ tracking_active: boolean; active_norad_id: number }>(
       `/api/tracking/start?norad_id=${noradId}`,
@@ -208,6 +212,23 @@ export const api = {
       observed_at: string | null;
       data_source: string;
     }>("/api/weather/live"),
+  getLatestWeather: () =>
+    fetchJson<{
+      available: boolean;
+      latest: {
+        id: number;
+        timestamp: string;
+        rainfall_mm_h: number;
+        frequency_ghz: number;
+        elevation_deg: number;
+        link_margin_db: number;
+        attenuation_db: number | null;
+        remaining_margin_db: number | null;
+        risk: string;
+        model_name: string;
+        data_source: string;
+      } | null;
+    }>("/api/weather/latest"),
   runDiagnosis: (payload: {
     target_az?: number | null;
     actual_az?: number | null;

@@ -241,6 +241,12 @@ def get_tracking_state(db: Session = Depends(get_db)):
     }
 
 
+@app.post("/api/satellite/active")
+def set_active_satellite(norad_id: int = Query(..., gt=0)):
+    _runtime_state["active_norad_id"] = norad_id
+    return {"active_norad_id": _runtime_state["active_norad_id"]}
+
+
 @app.post("/api/tracking/start")
 def start_tracking(norad_id: int = Query(...), db: Session = Depends(get_db)):
     cfg = _get_config(db)
@@ -509,15 +515,50 @@ def get_live_weather(db: Session = Depends(get_db)):
         raise HTTPException(status_code=502, detail=f"Failed to fetch live Open-Meteo weather: {exc}")
 
 
+@app.get("/api/weather/latest")
+def get_latest_weather_analysis(db: Session = Depends(get_db)):
+    latest = db.query(WeatherEventRecord).order_by(WeatherEventRecord.id.desc()).first()
+    if not latest:
+        return {"available": False, "latest": None}
+    return {
+        "available": True,
+        "latest": {
+            "id": latest.id,
+            "timestamp": latest.timestamp,
+            "rainfall_mm_h": latest.rainfall_mm_h,
+            "frequency_ghz": latest.frequency_ghz,
+            "elevation_deg": latest.elevation_deg,
+            "link_margin_db": latest.link_margin_db,
+            "attenuation_db": latest.attenuation_db,
+            "remaining_margin_db": latest.remaining_margin_db,
+            "risk": latest.risk,
+            "model_name": latest.model_name,
+            "data_source": latest.data_source,
+        },
+    }
+
+
 @app.post("/api/diagnosis/run", response_model=DiagnosisResponse)
 def run_diagnosis(req: DiagnosisRunRequest, db: Session = Depends(get_db)):
+    weather_risk = req.weather_risk
+    attenuation_db = req.attenuation_db
+
+    # In live mode, automatically couple to the latest WeatherEventRecord in SQLite
+    if not req.is_test_injection and (weather_risk is None or attenuation_db is None):
+        latest_wx = db.query(WeatherEventRecord).order_by(WeatherEventRecord.id.desc()).first()
+        if latest_wx is not None:
+            if weather_risk is None:
+                weather_risk = latest_wx.risk
+            if attenuation_db is None:
+                attenuation_db = latest_wx.attenuation_db
+
     res = diagnose_link(
         target_az=req.target_az,
         actual_az=req.actual_az,
         target_el=req.target_el,
         actual_el=req.actual_el,
-        weather_risk=req.weather_risk,
-        attenuation_db=req.attenuation_db,
+        weather_risk=weather_risk,
+        attenuation_db=attenuation_db,
         actuator_status=req.actuator_status,
         link_quality=req.link_quality,
         is_test_injection=req.is_test_injection,

@@ -46,8 +46,11 @@ export default function MissionControlPage() {
 
   const loadSatellites = useCallback(async () => {
     try {
-      const res = await api.getSatellites();
+      const [res, trk] = await Promise.all([api.getSatellites(), api.getTrackingState()]);
       setSatellites(res.satellites);
+      if (trk.active_norad_id) {
+        setSelectedNorad(trk.active_norad_id);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load satellites");
     }
@@ -111,6 +114,7 @@ export default function MissionControlPage() {
   useEffect(() => {
     setHistory([]);
     setLoading(true);
+    api.setActiveSatellite(selectedNorad).catch(() => {});
     fetchPositionAndTracking(selectedNorad, true);
     fetchPasses(selectedNorad);
 

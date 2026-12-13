@@ -40,6 +40,11 @@ interface FaultHistoryItem {
 export default function FaultIntelligencePage() {
   const [current, setCurrent] = useState<DiagnosisResult | null>(null);
   const [history, setHistory] = useState<FaultHistoryItem[]>([]);
+  const [coupledWeather, setCoupledWeather] = useState<{
+    risk: string;
+    attenuation_db: number | null;
+    timestamp: string;
+  } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -56,14 +61,28 @@ export default function FaultIntelligencePage() {
     setLoading(true);
     setError(null);
     try {
-      const ant = await api.getAntennaStatus();
+      const [ant, latestWx] = await Promise.all([
+        api.getAntennaStatus(),
+        api.getLatestWeather(),
+      ]);
+      if (latestWx.available && latestWx.latest) {
+        setCoupledWeather({
+          risk: latestWx.latest.risk,
+          attenuation_db: latestWx.latest.attenuation_db,
+          timestamp: latestWx.latest.timestamp,
+        });
+      } else {
+        setCoupledWeather(null);
+      }
+
       const diag = await api.runDiagnosis({
         target_az: ant.commanded_az,
         actual_az: ant.measured_az,
         target_el: ant.commanded_el,
         actual_el: ant.measured_el,
         actuator_status: ant.connected ? ant.motor_az_status : "DISCONNECTED",
-        weather_risk: "LOW",
+        weather_risk: latestWx.latest?.risk ?? null,
+        attenuation_db: latestWx.latest?.attenuation_db ?? null,
         link_quality: ant.connected ? "HIGH" : "UNKNOWN",
         is_test_injection: false,
       });
@@ -198,6 +217,19 @@ export default function FaultIntelligencePage() {
           {error}
         </div>
       )}
+
+      <div className="liquid-glass-tile px-4 py-2.5 text-xs text-slate-300 flex flex-wrap items-center justify-between gap-2">
+        <span>
+          <strong className="text-[#8BBB92]">Coupled Weather Source (SQLite):</strong>{" "}
+          {coupledWeather
+            ? `Risk ${coupledWeather.risk} • Attenuation ${
+                coupledWeather.attenuation_db !== null
+                  ? `${coupledWeather.attenuation_db.toFixed(2)} dB`
+                  : "N/A"
+              } (${coupledWeather.timestamp.slice(0, 19)}Z)`
+            : "No weather analysis recorded yet (run Weather Intelligence first)"}
+        </span>
+      </div>
 
       {/* Current Diagnosis Card */}
       {current && (
