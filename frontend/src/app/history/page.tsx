@@ -2,6 +2,17 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { History, Download, RefreshCw } from "lucide-react";
+import {
+  ResponsiveContainer,
+  AreaChart,
+  Area,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+} from "recharts";
 import { api, SystemEvent } from "@/lib/api";
 
 const EVENT_TYPES = [
@@ -44,6 +55,21 @@ export default function OperationsHistoryPage() {
       weather: events.filter((e) => e.event_type === "WEATHER_CALC").length,
       motors: events.filter((e) => e.event_type === "MOTOR_MOVE").length,
     };
+  }, [events]);
+
+  const eventsOverTime = useMemo(() => {
+    const buckets: Record<string, { time: string; total: number; alerts: number }> = {};
+    for (const ev of [...events].reverse()) {
+      const bucketKey = ev.timestamp.slice(0, 16).replace("T", " ");
+      if (!buckets[bucketKey]) {
+        buckets[bucketKey] = { time: bucketKey.slice(11, 16), total: 0, alerts: 0 };
+      }
+      buckets[bucketKey].total += 1;
+      if (["WARNING", "MEDIUM", "HIGH", "CRITICAL"].includes(ev.severity)) {
+        buckets[bucketKey].alerts += 1;
+      }
+    }
+    return Object.values(buckets);
   }, [events]);
 
   return (
@@ -97,6 +123,58 @@ export default function OperationsHistoryPage() {
           <div className="mt-1 text-2xl font-bold font-mono text-emerald-300">{counts.motors}</div>
         </div>
       </div>
+
+      {/* Events Over Time Chart */}
+      <section className="rounded-xl liquid-glass p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <h2 className="text-base font-semibold text-white">
+            Operations Events Over Time (Total vs Alerts)
+          </h2>
+          <span className="text-xs text-slate-400">
+            Grouped chronologically per minute from SQLite audit log
+          </span>
+        </div>
+        {eventsOverTime.length === 0 ? (
+          <div className="liquid-glass-tile p-6 text-center text-sm text-slate-400">
+            No operations recorded yet to chart over time.
+          </div>
+        ) : (
+          <div className="h-56 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={eventsOverTime}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#12544F" />
+                <XAxis dataKey="time" stroke="#94a3b8" fontSize={11} />
+                <YAxis stroke="#94a3b8" fontSize={11} allowDecimals={false} />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: "#092328",
+                    borderColor: "#2A835F",
+                    color: "#f8fafc",
+                  }}
+                />
+                <Legend />
+                <Area
+                  type="monotone"
+                  dataKey="total"
+                  name="Total Events"
+                  stroke="#8BBB92"
+                  fill="#2A835F"
+                  fillOpacity={0.28}
+                  strokeWidth={2}
+                />
+                <Line
+                  type="monotone"
+                  dataKey="alerts"
+                  name="Warning / Critical Alerts"
+                  stroke="#ef4444"
+                  strokeWidth={2}
+                  dot={{ r: 3.5, fill: "#ef4444" }}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+      </section>
 
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-4 rounded-xl liquid-glass p-4">

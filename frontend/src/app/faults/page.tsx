@@ -14,10 +14,13 @@ import {
   ResponsiveContainer,
   BarChart,
   Bar,
+  LineChart,
+  Line,
   XAxis,
   YAxis,
   CartesianGrid,
   Tooltip,
+  Legend,
 } from "recharts";
 import { api, DiagnosisResult } from "@/lib/api";
 
@@ -179,6 +182,26 @@ export default function FaultIntelligencePage() {
       counts[f.cause] = (counts[f.cause] || 0) + 1;
     }
     return Object.entries(counts).map(([cause, count]) => ({ cause, count }));
+  }, [history]);
+
+  const anomalyTimeline = useMemo(() => {
+    const sevScore: Record<string, number> = {
+      OK: 0,
+      INFO: 0,
+      LOW: 25,
+      WARNING: 50,
+      MEDIUM: 60,
+      HIGH: 80,
+      CRITICAL: 100,
+    };
+    return [...history].reverse().map((f) => ({
+      time: f.timestamp.slice(11, 19),
+      cause: f.cause,
+      severity: f.severity,
+      severityScore: sevScore[f.severity.toUpperCase()] ?? 40,
+      pointingError: f.pointing_error_deg ?? 0,
+      isAnomaly: f.cause !== "NORMAL",
+    }));
   }, [history]);
 
   const severityStyle =
@@ -401,6 +424,69 @@ export default function FaultIntelligencePage() {
           </div>
         </section>
       </div>
+
+      {/* Anomaly Detection Marker Timeline */}
+      <section className="rounded-xl liquid-glass p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <h2 className="text-base font-semibold text-white">
+            Anomaly Detection Timeline (Severity &amp; Pointing Error)
+          </h2>
+          <span className="text-xs text-slate-400">
+            Red markers highlight detected faults / anomalies across diagnosis runs
+          </span>
+        </div>
+        {anomalyTimeline.length === 0 ? (
+          <div className="liquid-glass-tile p-6 text-center text-sm text-slate-400">
+            Run a diagnosis or test scenario to visualize anomaly markers over time.
+          </div>
+        ) : (
+          <div className="h-60 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={anomalyTimeline}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#12544F" />
+                <XAxis dataKey="time" stroke="#94a3b8" fontSize={11} />
+                <YAxis stroke="#94a3b8" fontSize={11} domain={[0, 110]} />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: "#092328",
+                    borderColor: "#2A835F",
+                    color: "#f8fafc",
+                  }}
+                />
+                <Legend />
+                <Line
+                  type="monotone"
+                  dataKey="severityScore"
+                  name="Anomaly Severity Score"
+                  stroke="#ef4444"
+                  strokeWidth={2.5}
+                  dot={(props) => {
+                    const { cx, cy, payload, index } = props;
+                    if (cx === undefined || cy === undefined) return <g key={index} />;
+                    if (payload.isAnomaly) {
+                      return (
+                        <g key={`anom-${index}`}>
+                          <circle cx={cx} cy={cy} r={10} fill="#ef4444" fillOpacity={0.22} />
+                          <circle cx={cx} cy={cy} r={5} fill="#ef4444" stroke="#ffffff" strokeWidth={1.5} />
+                        </g>
+                      );
+                    }
+                    return <circle key={`ok-${index}`} cx={cx} cy={cy} r={3.5} fill="#8BBB92" />;
+                  }}
+                />
+                <Line
+                  type="monotone"
+                  dataKey="pointingError"
+                  name="Pointing Error (°)"
+                  stroke="#8BBB92"
+                  strokeWidth={2}
+                  dot={false}
+                />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+      </section>
 
       {/* Recent Diagnosis History */}
       <section className="rounded-xl liquid-glass p-5">
