@@ -40,7 +40,12 @@ from models import (
     WeatherAnalyzeResponse,
 )
 from satellite import DEFAULT_SATELLITES, calculate_ground_track, calculate_position, calculate_upcoming_passes
-from weather import calculate_weather_risk, fetch_live_open_meteo_rain
+from weather import (
+    calculate_weather_risk,
+    fetch_hourly_open_meteo_forecast,
+    fetch_live_open_meteo_rain,
+    fetch_rainviewer_latest_frame,
+)
 
 
 # Runtime state (no fabricated sensor values)
@@ -685,6 +690,97 @@ def get_live_weather(db: Session = Depends(get_db)):
         return fetch_live_open_meteo_rain(cfg.latitude, cfg.longitude)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Failed to fetch live Open-Meteo weather: {exc}")
+
+
+@app.get("/api/weather/forecast")
+def get_weather_forecast(
+    frequency_ghz: Optional[float] = Query(None, gt=0.1, le=100.0),
+    link_margin_db: Optional[float] = Query(None, ge=0.0, le=60.0),
+    hours: int = Query(24, ge=6, le=48),
+    db: Session = Depends(get_db),
+):
+    cfg = _get_config(db)
+    freq = frequency_ghz if frequency_ghz is not None else cfg.default_frequency_ghz
+    margin = link_margin_db if link_margin_db is not None else cfg.default_link_margin_db
+    norad_id = _runtime_state["active_norad_id"]
+
+    try:
+        hourly = fetch_hourly_open_meteo_forecast(cfg.latitude, cfg.longitude, hours=hours)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Failed to fetch Open-Meteo forecast: {exc}")
+
+    # Annotate each forecast hour with ITU-R P.618 attenuation at nominal 35° elevation
+    hourly_map = {}
+    for pt in hourly:
+        wx = calculate_weather_risk(
+            rain_mm_h=pt["rain_mm_h"],
+            frequency_ghz=freq,
+            elevation_deg=35.0,
+            station_lat=cfg.latitude,
+            station_elevation_m=cfg.elevation_m,
+            link_margin_db=margin,
+            data_source="OPEN_METEO_FORECAST",
+        )
+        pt["attenuation_db"] = wx["attenuation_db"]
+        pt["risk"] = wx["risk"]
+        hourly_map[pt["time_utc"][:13]] = pt
+
+    # Correlate upcoming satellite passes with forecast hours
+    pass_risks = []
+    sat_name = f"NORAD {norad_id}"
+    try:
+        passes_res = calculate_upcoming_passes(
+            db,
+            norad_id=norad_id,
+            latitude=cfg.latitude,
+            longitude=cfg.longitude,
+            elevation_m=cfg.elevation_m,
+            hours_ahead=hours,
+        )
+        sat_name = passes_res["satellite"]
+        for p in passes_res["passes"]:
+            peak_hour_key = p["peak_utc"][:13]
+            matched = hourly_map.get(peak_hour_key) or (hourly[0] if hourly else None)
+            rain_val = matched["rain_mm_h"] if matched else 0.0
+            prob_val = matched["precipitation_probability"] if matched else 0
+            wx_pass = calculate_weather_risk(
+                rain_mm_h=rain_val,
+                frequency_ghz=freq,
+                elevation_deg=p["max_elevation_deg"],
+                station_lat=cfg.latitude,
+                station_elevation_m=cfg.elevation_m,
+                link_margin_db=margin,
+                data_source="OPEN_METEO_FORECAST",
+            )
+            pass_risks.append(
+                {
+                    "pass_id": p["pass_id"],
+                    "aos_utc": p["aos_utc"],
+                    "peak_utc": p["peak_utc"],
+                    "los_utc": p["los_utc"],
+                    "max_elevation_deg": p["max_elevation_deg"],
+                    "forecast_rain_mm_h": rain_val,
+                    "precip_prob_pct": prob_val,
+                    "attenuation_db": wx_pass["attenuation_db"],
+                    "risk": wx_pass["risk"],
+                }
+            )
+    except Exception:
+        pass
+
+    radar = fetch_rainviewer_latest_frame()
+
+    return {
+        "station": {"lat": cfg.latitude, "lon": cfg.longitude},
+        "norad_id": norad_id,
+        "satellite": sat_name,
+        "frequency_ghz": freq,
+        "link_margin_db": margin,
+        "hourly": hourly,
+        "pass_weather_risks": pass_risks,
+        "radar": radar,
+        "data_source": "OPEN_METEO_FORECAST",
+    }
 
 
 @app.get("/api/weather/latest")

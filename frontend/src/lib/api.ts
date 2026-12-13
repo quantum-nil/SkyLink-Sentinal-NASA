@@ -119,6 +119,41 @@ export interface WeatherAnalysis {
   is_simulated: boolean;
 }
 
+export interface WeatherForecastResponse {
+  station: { lat: number; lon: number };
+  norad_id: number;
+  satellite: string;
+  frequency_ghz: number;
+  link_margin_db: number;
+  hourly: Array<{
+    time_utc: string;
+    hour_label: string;
+    rain_mm_h: number;
+    precipitation_probability: number;
+    cloud_cover: number;
+    attenuation_db: number | null;
+    risk: string;
+  }>;
+  pass_weather_risks: Array<{
+    pass_id: string;
+    aos_utc: string;
+    peak_utc: string;
+    los_utc: string;
+    max_elevation_deg: number;
+    forecast_rain_mm_h: number;
+    precip_prob_pct: number;
+    attenuation_db: number | null;
+    risk: string;
+  }>;
+  radar: {
+    host: string;
+    path: string;
+    time_unix: number;
+    data_source: string;
+  } | null;
+  data_source: string;
+}
+
 export interface DiagnosisResult {
   id: number | null;
   cause: string;
@@ -262,6 +297,13 @@ export const api = {
       observed_at: string | null;
       data_source: string;
     }>("/api/weather/live"),
+  getWeatherForecast: (frequencyGhz?: number, linkMarginDb?: number) => {
+    const params = new URLSearchParams();
+    if (frequencyGhz !== undefined) params.set("frequency_ghz", String(frequencyGhz));
+    if (linkMarginDb !== undefined) params.set("link_margin_db", String(linkMarginDb));
+    const q = params.toString();
+    return fetchJson<WeatherForecastResponse>(`/api/weather/forecast${q ? `?${q}` : ""}`);
+  },
   getLatestWeather: () =>
     fetchJson<{
       available: boolean;

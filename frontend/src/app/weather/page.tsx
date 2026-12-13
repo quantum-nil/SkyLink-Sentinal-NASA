@@ -1,18 +1,23 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
-import { CloudRain, Radio, AlertTriangle, CheckCircle2, RefreshCw } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { CloudRain, Radio, AlertTriangle, CheckCircle2, RefreshCw, MapPin, CalendarClock } from "lucide-react";
 import {
   ResponsiveContainer,
   AreaChart,
   Area,
+  ComposedChart,
+  Bar,
+  Line,
   XAxis,
   YAxis,
   CartesianGrid,
   Tooltip,
+  Legend,
   ReferenceLine,
 } from "recharts";
-import { api, WeatherAnalysis } from "@/lib/api";
+import { api, WeatherAnalysis, WeatherForecastResponse } from "@/lib/api";
+import { WeatherRadarOverlay } from "@/components/WeatherRadarOverlay";
 
 const RAIN_PRESETS = [
   { label: "Clear (0 mm/h)", value: 0 },
@@ -33,9 +38,23 @@ export default function WeatherIntelligencePage() {
   const [dataSource, setDataSource] = useState<string>("USER_INPUT");
 
   const [result, setResult] = useState<WeatherAnalysis | null>(null);
+  const [forecast, setForecast] = useState<WeatherForecastResponse | null>(null);
   const [liveWeatherNote, setLiveWeatherNote] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const loadForecast = useCallback(async (f = frequencyGhz, lm = linkMarginDb) => {
+    try {
+      const fc = await api.getWeatherForecast(f, lm);
+      setForecast(fc);
+    } catch {
+      // keep existing forecast if transient network error
+    }
+  }, [frequencyGhz, linkMarginDb]);
+
+  useEffect(() => {
+    loadForecast(frequencyGhz, linkMarginDb);
+  }, [loadForecast, frequencyGhz, linkMarginDb]);
 
   const runAnalysis = async (
     r = rainRate,
@@ -421,6 +440,153 @@ export default function WeatherIntelligencePage() {
             </AreaChart>
           </ResponsiveContainer>
         </div>
+      </section>
+
+      {/* Live Precipitation Radar & 24h Forecast Timeline */}
+      <div className="grid gap-6 lg:grid-cols-2">
+        <section className="rounded-xl liquid-glass p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-semibold text-white flex items-center gap-2">
+              <MapPin className="h-4 w-4 text-[#8BBB92]" aria-hidden="true" />
+              Live Precipitation Radar Overlay
+            </h2>
+            <span className="text-[11px] text-slate-400">RainViewer + Carto Dark</span>
+          </div>
+          {forecast ? (
+            <WeatherRadarOverlay
+              lat={forecast.station.lat}
+              lon={forecast.station.lon}
+              radar={forecast.radar}
+            />
+          ) : (
+            <div className="liquid-glass-tile p-8 text-center text-xs text-slate-400">
+              Loading live radar overlay...
+            </div>
+          )}
+        </section>
+
+        <section className="rounded-xl liquid-glass p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-semibold text-white flex items-center gap-2">
+              <CalendarClock className="h-4 w-4 text-[#8BBB92]" aria-hidden="true" />
+              24-Hour Precipitation &amp; Attenuation Forecast
+            </h2>
+            <span className="text-[11px] text-slate-400">Open-Meteo Hourly UTC</span>
+          </div>
+
+          {forecast && forecast.pass_weather_risks.some((p) => p.risk === "HIGH") && (
+            <div className="rounded-lg border border-rose-500/40 bg-rose-500/15 px-3.5 py-2.5 text-xs text-rose-200 flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 text-rose-400 shrink-0" aria-hidden="true" />
+              <span>
+                <strong>High Rain-Fade Window Detected:</strong> One or more upcoming{" "}
+                {forecast.satellite} passes face heavy rain attenuation exceeding margin.
+              </span>
+            </div>
+          )}
+
+          <div className="h-64 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <ComposedChart data={forecast?.hourly ?? []}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#12544F" />
+                <XAxis dataKey="hour_label" stroke="#94a3b8" fontSize={10} />
+                <YAxis yAxisId="left" stroke="#94a3b8" fontSize={10} unit=" mm" />
+                <YAxis yAxisId="right" orientation="right" stroke="#94a3b8" fontSize={10} unit="%" />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: "#092328",
+                    borderColor: "#2A835F",
+                    color: "#f8fafc",
+                  }}
+                />
+                <Legend />
+                <Bar
+                  yAxisId="left"
+                  dataKey="rain_mm_h"
+                  name="Forecast Rain (mm/h)"
+                  fill="#2A835F"
+                  radius={[3, 3, 0, 0]}
+                />
+                <Line
+                  yAxisId="right"
+                  type="monotone"
+                  dataKey="precipitation_probability"
+                  name="Precip Prob (%)"
+                  stroke="#8BBB92"
+                  strokeWidth={2}
+                  dot={false}
+                />
+              </ComposedChart>
+            </ResponsiveContainer>
+          </div>
+        </section>
+      </div>
+
+      {/* Upcoming Satellite Passes Tied to Weather Forecast */}
+      <section className="rounded-xl liquid-glass p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <h2 className="text-base font-semibold text-white">
+            Upcoming Satellite Pass Rain-Fade Risk ({forecast?.satellite ?? "Active Satellite"})
+          </h2>
+          <span className="text-xs text-slate-400">
+            Correlates Skyfield 24h passes with Open-Meteo hourly precipitation &amp; ITU-R P.618 at{" "}
+            {frequencyGhz} GHz
+          </span>
+        </div>
+
+        {!forecast || forecast.pass_weather_risks.length === 0 ? (
+          <div className="liquid-glass-tile p-6 text-center text-sm text-slate-400">
+            No upcoming passes above 5° in the next 24 hours for the active satellite.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="border-b border-white/10 text-xs uppercase text-slate-400">
+                  <th className="py-2.5 pr-4">Peak Time (UTC)</th>
+                  <th className="py-2.5 pr-4">Max El</th>
+                  <th className="py-2.5 pr-4">Forecast Rain</th>
+                  <th className="py-2.5 pr-4">Precip Prob</th>
+                  <th className="py-2.5 pr-4">Predicted Fade</th>
+                  <th className="py-2.5">Pass Link Risk</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/10">
+                {forecast.pass_weather_risks.map((p) => (
+                  <tr key={p.pass_id} className="hover:bg-white/5">
+                    <td className="py-2.5 pr-4 font-mono text-xs text-slate-200">
+                      {p.peak_utc.replace("T", " ").slice(0, 19)}Z
+                    </td>
+                    <td className="py-2.5 pr-4 font-mono text-xs text-[#8BBB92]">
+                      {p.max_elevation_deg.toFixed(1)}°
+                    </td>
+                    <td className="py-2.5 pr-4 font-mono text-xs text-slate-200">
+                      {p.forecast_rain_mm_h.toFixed(1)} mm/h
+                    </td>
+                    <td className="py-2.5 pr-4 font-mono text-xs text-slate-300">
+                      {p.precip_prob_pct}%
+                    </td>
+                    <td className="py-2.5 pr-4 font-mono text-xs text-white">
+                      {p.attenuation_db !== null ? `${p.attenuation_db.toFixed(2)} dB` : "--"}
+                    </td>
+                    <td className="py-2.5">
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                          p.risk === "HIGH"
+                            ? "bg-rose-500/20 text-rose-300"
+                            : p.risk === "MEDIUM"
+                            ? "bg-amber-500/20 text-amber-300"
+                            : "bg-emerald-500/20 text-emerald-300"
+                        }`}
+                      >
+                        {p.risk}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
     </div>
   );

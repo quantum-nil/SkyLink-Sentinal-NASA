@@ -106,3 +106,12 @@ def test_antenna_history_records_motor_commands():
     last = hist["history"][-1]
     assert last["commanded_az"] == 135.0
     assert last["commanded_el"] == 42.0
+
+
+def test_weather_forecast_and_pass_risks():
+    r = client.get("/api/weather/forecast?frequency_ghz=12.0&link_margin_db=12.0&hours=24")
+    assert r.status_code == 200
+    data = r.json()
+    assert data["data_source"] == "OPEN_METEO_FORECAST"
+    assert len(data["hourly"]) >= 6
+    assert isinstance(data["pass_weather_risks"], list)

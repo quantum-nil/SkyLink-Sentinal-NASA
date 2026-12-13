@@ -223,3 +223,59 @@ def fetch_live_open_meteo_rain(latitude: float, longitude: float) -> dict:
         "observed_at": current.get("time"),
         "data_source": "OPEN_METEO_LIVE",
     }
+
+
+def fetch_hourly_open_meteo_forecast(latitude: float, longitude: float, hours: int = 24) -> list[dict]:
+    """Fetch real multi-hour UTC precipitation forecast from Open-Meteo API."""
+    url = (
+        f"https://api.open-meteo.com/v1/forecast"
+        f"?latitude={latitude}&longitude={longitude}"
+        f"&hourly=precipitation,rain,precipitation_probability,cloud_cover"
+        f"&forecast_hours={hours}&timezone=UTC"
+    )
+    resp = requests.get(url, timeout=10)
+    resp.raise_for_status()
+    hourly = resp.json().get("hourly", {})
+    times = hourly.get("time", [])
+    precips = hourly.get("precipitation", [])
+    rains = hourly.get("rain", [])
+    probs = hourly.get("precipitation_probability", [])
+    clouds = hourly.get("cloud_cover", [])
+
+    result = []
+    for i, t_str in enumerate(times[:hours]):
+        rain_val = float((rains[i] if i < len(rains) else None) or (precips[i] if i < len(precips) else 0.0) or 0.0)
+        prob_val = int(probs[i]) if i < len(probs) and probs[i] is not None else 0
+        cloud_val = int(clouds[i]) if i < len(clouds) and clouds[i] is not None else 0
+        result.append(
+            {
+                "time_utc": f"{t_str}:00Z" if len(t_str) == 16 else t_str,
+                "hour_label": t_str[11:16] if len(t_str) >= 16 else t_str,
+                "rain_mm_h": round(rain_val, 2),
+                "precipitation_probability": prob_val,
+                "cloud_cover": cloud_val,
+            }
+        )
+    return result
+
+
+def fetch_rainviewer_latest_frame() -> Optional[dict]:
+    """Fetch latest real global precipitation radar tile path from RainViewer public API."""
+    try:
+        resp = requests.get("https://api.rainviewer.com/public/weather-maps.json", timeout=8)
+        resp.raise_for_status()
+        data = resp.json()
+        host = data.get("host", "https://tilecache.rainviewer.com")
+        past = data.get("radar", {}).get("past", [])
+        nowcast = data.get("radar", {}).get("nowcast", [])
+        latest = past[-1] if past else (nowcast[0] if nowcast else None)
+        if not latest:
+            return None
+        return {
+            "host": host,
+            "path": latest.get("path"),
+            "time_unix": latest.get("time"),
+            "data_source": "RAINVIEWER_LIVE",
+        }
+    except Exception:
+        return None
