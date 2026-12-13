@@ -411,4 +411,9 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(payload),
     }),
+  resetLogs: () =>
+    fetchJson<{ status: string; deleted: Record<string, number>; timestamp: string }>(
+      "/api/system/reset-logs",
+      { method: "POST" }
+    ),
 };

@@ -1,0 +1,388 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import {
+  Settings,
+  Save,
+  Trash2,
+  Bell,
+  Shield,
+  Palette,
+  CheckCircle2,
+  AlertTriangle,
+} from "lucide-react";
+import { api, getControlApiKey, setControlApiKey, StationConfig } from "@/lib/api";
+
+export default function SettingsPage() {
+  const [config, setConfig] = useState<StationConfig | null>(null);
+  const [stationName, setStationName] = useState("SkyLink Ground Station 01");
+  const [lat, setLat] = useState("22.5726");
+  const [lon, setLon] = useState("88.3639");
+  const [elev, setElev] = useState("10");
+  const [espIp, setEspIp] = useState("");
+  const [freq, setFreq] = useState("2.2");
+  const [margin, setMargin] = useState("12");
+  const [autoTrack, setAutoTrack] = useState(true);
+  const [apiKey, setApiKey] = useState("");
+  const [authEnforced, setAuthEnforced] = useState(false);
+
+  const [notifyCritical, setNotifyCritical] = useState(true);
+  const [notifyRain, setNotifyRain] = useState(true);
+  const [softTheme, setSoftTheme] = useState(false);
+
+  const [saving, setSaving] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    Promise.all([api.getConfig(), api.getAuthStatus()])
+      .then(([cfg, auth]) => {
+        setConfig(cfg);
+        setStationName(cfg.station_name);
+        setLat(String(cfg.latitude));
+        setLon(String(cfg.longitude));
+        setElev(String(cfg.elevation_m));
+        setEspIp(cfg.esp32_ip || "");
+        setFreq(String(cfg.default_frequency_ghz));
+        setMargin(String(cfg.default_link_margin_db));
+        setAutoTrack(cfg.auto_tracking_enabled);
+        setApiKey(getControlApiKey());
+        setAuthEnforced(auth.control_auth_enforced);
+      })
+      .catch((e) => setErr(e instanceof Error ? e.message : "Failed to load settings"));
+
+    if (typeof window !== "undefined") {
+      setNotifyCritical(window.localStorage.getItem("skylink_notify_critical") !== "false");
+      setNotifyRain(window.localStorage.getItem("skylink_notify_rain") !== "false");
+      setSoftTheme(window.localStorage.getItem("skylink_soft_theme") === "true");
+    }
+  }, []);
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setMsg(null);
+    setErr(null);
+    try {
+      setControlApiKey(apiKey);
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem("skylink_notify_critical", String(notifyCritical));
+        window.localStorage.setItem("skylink_notify_rain", String(notifyRain));
+        window.localStorage.setItem("skylink_soft_theme", String(softTheme));
+        document.documentElement.style.filter = softTheme ? "brightness(1.08) contrast(0.96)" : "";
+      }
+      const updated = await api.updateConfig({
+        station_name: stationName.trim(),
+        latitude: parseFloat(lat),
+        longitude: parseFloat(lon),
+        elevation_m: parseFloat(elev),
+        esp32_ip: espIp.trim(),
+        default_frequency_ghz: parseFloat(freq),
+        default_link_margin_db: parseFloat(margin),
+        auto_tracking_enabled: autoTrack,
+      });
+      setConfig(updated);
+      setMsg("Station configuration and preferences saved.");
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Failed to save configuration");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleResetLogs = async () => {
+    setMsg(null);
+    setErr(null);
+    try {
+      const res = await api.resetLogs();
+      setConfirmReset(false);
+      setMsg(
+        `Logs cleared (${res.deleted.system_events} system events, ${res.deleted.observations} observations).`
+      );
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Failed to reset logs");
+    }
+  };
+
+  return (
+    <div className="space-y-6 max-w-5xl mx-auto">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight text-white flex items-center gap-2.5">
+          <Settings className="h-6 w-6 text-[#8BBB92]" aria-hidden="true" />
+          Settings &amp; Station Configuration
+        </h1>
+        <p className="text-sm text-slate-400">
+          Ground-station coordinates, ESP32 hardware IP, API authentication, alerts &amp; maintenance
+        </p>
+      </div>
+
+      {msg && (
+        <div className="flex items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-4 py-3 text-xs text-emerald-200">
+          <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" aria-hidden="true" />
+          <span>{msg}</span>
+        </div>
+      )}
+
+      {err && (
+        <div role="alert" className="flex items-center gap-2 rounded-lg border border-rose-500/40 bg-rose-500/15 px-4 py-3 text-xs text-rose-200">
+          <AlertTriangle className="h-4 w-4 text-rose-400 shrink-0" aria-hidden="true" />
+          <span>{err}</span>
+        </div>
+      )}
+
+      <form onSubmit={handleSave} className="space-y-6">
+        <div className="grid gap-6 md:grid-cols-2">
+          <section className="rounded-xl liquid-glass p-5 space-y-4">
+            <h2 className="text-base font-semibold text-white">Station &amp; RF Defaults</h2>
+
+            <div>
+              <label htmlFor="st-name" className="block text-xs text-slate-300">
+                Station Name
+              </label>
+              <input
+                id="st-name"
+                type="text"
+                value={stationName}
+                onChange={(e) => setStationName(e.target.value)}
+                className="liquid-input mt-1 w-full px-3 py-2 text-sm"
+                required
+              />
+            </div>
+
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <label htmlFor="st-lat" className="block text-xs text-slate-300">
+                  Latitude (°)
+                </label>
+                <input
+                  id="st-lat"
+                  type="number"
+                  step="0.0001"
+                  value={lat}
+                  onChange={(e) => setLat(e.target.value)}
+                  className="liquid-input mt-1 w-full px-3 py-2 text-sm"
+                  required
+                />
+              </div>
+              <div>
+                <label htmlFor="st-lon" className="block text-xs text-slate-300">
+                  Longitude (°)
+                </label>
+                <input
+                  id="st-lon"
+                  type="number"
+                  step="0.0001"
+                  value={lon}
+                  onChange={(e) => setLon(e.target.value)}
+                  className="liquid-input mt-1 w-full px-3 py-2 text-sm"
+                  required
+                />
+              </div>
+              <div>
+                <label htmlFor="st-alt" className="block text-xs text-slate-300">
+                  Altitude (m)
+                </label>
+                <input
+                  id="st-alt"
+                  type="number"
+                  step="1"
+                  value={elev}
+                  onChange={(e) => setElev(e.target.value)}
+                  className="liquid-input mt-1 w-full px-3 py-2 text-sm"
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="st-freq" className="block text-xs text-slate-300">
+                  Default Freq (GHz)
+                </label>
+                <input
+                  id="st-freq"
+                  type="number"
+                  step="0.1"
+                  value={freq}
+                  onChange={(e) => setFreq(e.target.value)}
+                  className="liquid-input mt-1 w-full px-3 py-2 text-sm"
+                  required
+                />
+              </div>
+              <div>
+                <label htmlFor="st-margin" className="block text-xs text-slate-300">
+                  Default Margin (dB)
+                </label>
+                <input
+                  id="st-margin"
+                  type="number"
+                  step="0.5"
+                  value={margin}
+                  onChange={(e) => setMargin(e.target.value)}
+                  className="liquid-input mt-1 w-full px-3 py-2 text-sm"
+                  required
+                />
+              </div>
+            </div>
+          </section>
+
+          <section className="rounded-xl liquid-glass p-5 space-y-4">
+            <h2 className="text-base font-semibold text-white flex items-center gap-2">
+              <Shield className="h-4 w-4 text-[#8BBB92]" aria-hidden="true" />
+              Hardware &amp; Control Auth
+            </h2>
+
+            <div>
+              <label htmlFor="st-esp" className="block text-xs text-slate-300">
+                ESP32 Controller IP
+              </label>
+              <input
+                id="st-esp"
+                type="text"
+                placeholder="e.g. 192.168.1.45 (blank if not wired)"
+                value={espIp}
+                onChange={(e) => setEspIp(e.target.value)}
+                className="liquid-input mt-1 w-full px-3 py-2 text-sm placeholder:text-slate-400"
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between">
+                <label htmlFor="st-key" className="block text-xs text-slate-300">
+                  Control API Key (X-API-Key)
+                </label>
+                <span className="text-[11px] text-[#8BBB92]">
+                  {authEnforced ? "Auth Enforced" : "Open Local Mode"}
+                </span>
+              </div>
+              <input
+                id="st-key"
+                type="password"
+                placeholder="Matches CONTROL_API_KEY env var"
+                value={apiKey}
+                onChange={(e) => setApiKey(e.target.value)}
+                className="liquid-input mt-1 w-full px-3 py-2 text-sm placeholder:text-slate-400"
+              />
+            </div>
+
+            <label className="flex items-center justify-between rounded-lg liquid-glass-tile p-3 cursor-pointer">
+              <div>
+                <div className="text-xs font-semibold text-white">Auto-Tracking Safety Interlock</div>
+                <div className="text-[11px] text-slate-400">
+                  Allows backend daemon and manual antenna moves
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={autoTrack}
+                onChange={(e) => setAutoTrack(e.target.checked)}
+                className="h-4 w-4 accent-[#8BBB92]"
+              />
+            </label>
+          </section>
+        </div>
+
+        <div className="grid gap-6 md:grid-cols-2">
+          <section className="rounded-xl liquid-glass p-5 space-y-3">
+            <h2 className="text-base font-semibold text-white flex items-center gap-2">
+              <Bell className="h-4 w-4 text-[#8BBB92]" aria-hidden="true" />
+              Alert Preferences
+            </h2>
+            <label className="flex items-center justify-between text-xs text-slate-200 cursor-pointer">
+              <span>Highlight Critical Actuator Faults immediately</span>
+              <input
+                type="checkbox"
+                checked={notifyCritical}
+                onChange={(e) => setNotifyCritical(e.target.checked)}
+                className="h-4 w-4 accent-[#8BBB92]"
+              />
+            </label>
+            <label className="flex items-center justify-between text-xs text-slate-200 cursor-pointer">
+              <span>Warn when 24h Forecast Rain Fade exceeds Link Margin</span>
+              <input
+                type="checkbox"
+                checked={notifyRain}
+                onChange={(e) => setNotifyRain(e.target.checked)}
+                className="h-4 w-4 accent-[#8BBB92]"
+              />
+            </label>
+          </section>
+
+          <section className="rounded-xl liquid-glass p-5 space-y-3">
+            <h2 className="text-base font-semibold text-white flex items-center gap-2">
+              <Palette className="h-4 w-4 text-[#8BBB92]" aria-hidden="true" />
+              Display &amp; Theme
+            </h2>
+            <label className="flex items-center justify-between text-xs text-slate-200 cursor-pointer">
+              <span>Soft Brightened Liquid Glass Mode</span>
+              <input
+                type="checkbox"
+                checked={softTheme}
+                onChange={(e) => setSoftTheme(e.target.checked)}
+                className="h-4 w-4 accent-[#8BBB92]"
+              />
+            </label>
+            {config && (
+              <div className="text-[11px] text-slate-400 pt-1">
+                Last server update: <span className="font-mono">{config.updated_at}</span>
+              </div>
+            )}
+          </section>
+        </div>
+
+        <div className="flex justify-end">
+          <button
+            type="submit"
+            disabled={saving}
+            className="inline-flex items-center gap-2 rounded-lg bg-[#2A835F] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#8BBB92] hover:text-[#092328] disabled:opacity-50"
+          >
+            <Save className="h-4 w-4" aria-hidden="true" />
+            {saving ? "Saving..." : "Save All Settings"}
+          </button>
+        </div>
+      </form>
+
+      <section className="rounded-xl liquid-glass p-5 border-rose-500/25 space-y-3">
+        <h2 className="text-base font-semibold text-white flex items-center gap-2">
+          <Trash2 className="h-4 w-4 text-rose-400" aria-hidden="true" />
+          Maintenance &amp; Log Reset
+        </h2>
+        <p className="text-xs text-slate-400">
+          Clears recorded observations, weather calculations, motor events, fault logs, and
+          operations history from SQLite. Ground-station configuration and cached TLEs are preserved.
+        </p>
+
+        {!confirmReset ? (
+          <button
+            type="button"
+            onClick={() => setConfirmReset(true)}
+            className="rounded-lg border border-rose-500/40 bg-rose-500/15 px-4 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-500/25"
+          >
+            Reset Operations Logs...
+          </button>
+        ) : (
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-xs font-semibold text-rose-300">
+              Confirm permanent deletion of all logged events?
+            </span>
+            <button
+              type="button"
+              onClick={handleResetLogs}
+              className="rounded-lg bg-rose-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-rose-500"
+            >
+              Yes, Clear All Logs
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmReset(false)}
+              className="rounded-lg border border-white/15 px-3 py-1.5 text-xs text-slate-300 hover:bg-white/10"
+            >
+              Cancel
+            </button>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

@@ -1224,3 +1224,25 @@ def update_config(req: StationConfigUpdate, db: Session = Depends(get_db)):
         output_values=req.model_dump(exclude_unset=True),
     )
     return get_config(db)
+
+
+@app.post("/api/system/reset-logs", dependencies=[Depends(require_control_auth)])
+def reset_operation_logs(db: Session = Depends(get_db)):
+    """Clear recorded telemetry/event tables (keeps station config & cached TLEs) and log reset."""
+    deleted = {
+        "observations": db.query(ObservationRecord).delete(),
+        "motor_events": db.query(MotorEventRecord).delete(),
+        "weather_events": db.query(WeatherEventRecord).delete(),
+        "fault_events": db.query(FaultEventRecord).delete(),
+        "system_events": db.query(SystemEventRecord).delete(),
+    }
+    db.commit()
+    _log_system_event(
+        db,
+        event_type="RECOVERY",
+        severity="WARNING",
+        description="Operator cleared historical telemetry and operations logs from Settings.",
+        data_source="OPERATOR_ACTION",
+        output_values=deleted,
+    )
+    return {"status": "RESET_COMPLETE", "deleted": deleted, "timestamp": utc_now_iso()}

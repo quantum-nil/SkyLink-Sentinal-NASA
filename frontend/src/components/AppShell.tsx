@@ -16,6 +16,9 @@ import {
   Radio,
   MapPin,
   Clock,
+  UserCheck,
+  Sparkles,
+  HelpCircle,
 } from "lucide-react";
 import { api, getControlApiKey, setControlApiKey, StationConfig } from "@/lib/api";
 
@@ -40,6 +43,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     active: false,
     noradId: 25544,
   });
+  const [sessionMode, setSessionMode] = useState<{ mode: string; username: string } | null>(null);
+
+  useEffect(() => {
+    const readSession = () => {
+      try {
+        const raw = window.localStorage.getItem("skylink_session");
+        setSessionMode(raw ? JSON.parse(raw) : null);
+      } catch {
+        setSessionMode(null);
+      }
+    };
+    readSession();
+    window.addEventListener("skylink-session-change", readSession);
+    return () => window.removeEventListener("skylink-session-change", readSession);
+  }, []);
 
   // Settings form state
   const [lat, setLat] = useState("22.5726");
@@ -188,16 +206,48 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </span>
           )}
 
-          <button
-            type="button"
-            onClick={() => setSettingsOpen(true)}
+          <Link
+            href="/settings"
             className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/12 px-3.5 py-1.5 text-xs font-medium text-white backdrop-blur-md hover:bg-white/20 transition-colors shadow-[inset_0_1px_0_rgba(255,255,255,0.3)]"
           >
             <Settings className="h-3.5 w-3.5 text-[#8BBB92]" aria-hidden="true" />
-            <span className="hidden sm:inline">Station Config</span>
-          </button>
+            <span className="hidden sm:inline">Settings</span>
+          </Link>
+
+          <Link
+            href="/help"
+            className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/8 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/15"
+            title="Help & Scientific Documentation"
+          >
+            <HelpCircle className="h-3.5 w-3.5 text-[#8BBB92]" aria-hidden="true" />
+            <span className="hidden lg:inline">Help</span>
+          </Link>
+
+          <Link
+            href="/login"
+            className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/8 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/15"
+            title="Switch Operator / Demo Mode"
+          >
+            <UserCheck className="h-3.5 w-3.5 text-[#8BBB92]" aria-hidden="true" />
+            <span className="hidden md:inline">
+              {sessionMode ? sessionMode.username : "Login / Demo"}
+            </span>
+          </Link>
         </div>
       </header>
+
+      {/* Demo / Exhibition Mode Banner */}
+      {sessionMode?.mode === "demo" && (
+        <div className="relative z-20 flex flex-wrap items-center justify-center gap-3 border-b border-amber-400/30 bg-amber-500/15 px-4 py-1.5 text-xs text-amber-200 backdrop-blur-md">
+          <span className="inline-flex items-center gap-1.5 font-semibold">
+            <Sparkles className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+            EXHIBITION / DEMO MODE ACTIVE — Hardware sensors wait for ESP32; use Fault Intelligence Test Scenarios for walkthroughs.
+          </span>
+          <Link href="/login" className="underline hover:text-white">
+            Switch to Operator Login
+          </Link>
+        </div>
+      )}
 
       {/* Main Content (extra bottom padding so content clears the floating dock) */}
       <main className="relative z-10 mx-auto w-full max-w-[1440px] flex-1 p-4 pb-28 md:p-6 md:pb-32">

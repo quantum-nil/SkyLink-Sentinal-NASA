@@ -156,3 +156,13 @@ def test_reports_summary_and_per_table_csv_exports():
 
     bad = client.get("/api/reports/export/invalid_table")
     assert bad.status_code == 400
+
+
+def test_system_reset_logs_clears_and_audits():
+    r = client.post("/api/system/reset-logs")
+    assert r.status_code == 200
+    data = r.json()
+    assert data["status"] == "RESET_COMPLETE"
+    events = client.get("/api/events").json()["events"]
+    assert len(events) == 1
+    assert events[0]["event_type"] == "RECOVERY"
