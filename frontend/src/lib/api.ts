@@ -38,6 +38,10 @@ export interface SatellitePosition {
   subpoint_lon: number;
   altitude_km: number;
   velocity_km_s: number | null;
+  range_rate_km_s?: number | null;
+  doppler_shift_khz?: number | null;
+  fspl_db?: number | null;
+  frequency_ghz?: number | null;
   visible: boolean;
   tle_epoch: string | null;
   tle_age_hours: number | null;
@@ -72,6 +76,63 @@ export interface GroundTrackResponse {
   };
   track: GroundTrackPoint[];
   data_source: string;
+}
+
+export interface PassTimelineFrame {
+  timestamp: string;
+  azimuth: number;
+  elevation: number;
+  distance_km: number;
+  lat: number;
+  lon: number;
+  alt_km: number;
+  range_rate_km_s: number;
+  doppler_shift_khz: number;
+  fspl_db: number;
+}
+
+export interface NextPassTimelineResponse {
+  norad_id: number;
+  satellite: string;
+  pass_info: PassInfo | null;
+  frames: PassTimelineFrame[];
+  data_source: string;
+}
+
+export interface ConstellationResponse {
+  station: { lat: number; lon: number };
+  satellites: Array<{
+    norad_id: number;
+    name: string;
+    color: string;
+    azimuth: number;
+    elevation: number;
+    visible: boolean;
+    current: { lat: number; lon: number; alt_km: number };
+    footprint_radius_deg: number;
+    track: GroundTrackPoint[];
+  }>;
+  conflicts: Array<{
+    sat_a: string;
+    sat_b: string;
+    overlap_start_utc: string;
+    overlap_end_utc: string;
+  }>;
+  timestamp: string;
+  data_source: string;
+}
+
+export interface PredictiveMaintenanceResponse {
+  status: string;
+  model: string;
+  samples_count: number;
+  samples_required: number;
+  anomaly_count: number;
+  latest_anomaly_score: number | null;
+  latest_is_anomaly?: boolean;
+  pointing_drift_deg_per_event: number | null;
+  maintenance_recommendation: string;
+  timestamp: string;
 }
 
 export interface PassInfo {
@@ -259,6 +320,20 @@ export const api = {
     fetchJson<GroundTrackResponse>(
       `/api/satellite/${noradId}/track?minutes_back=${minutesBack}&minutes_ahead=${minutesAhead}`
     ),
+  getNextPassTimeline: (noradId: number, stepSeconds = 10) =>
+    fetchJson<NextPassTimelineResponse>(
+      `/api/passes/${noradId}/next-timeline?step_seconds=${stepSeconds}`
+    ),
+  getConstellation: () => fetchJson<ConstellationResponse>("/api/constellation"),
+  getPredictiveMaintenance: () =>
+    fetchJson<PredictiveMaintenanceResponse>("/api/ai/predictive-maintenance"),
+  getHardwareSensors: () =>
+    fetchJson<{
+      imu: Record<string, unknown>;
+      sdr: Record<string, unknown>;
+      timestamp: string;
+    }>("/api/hardware/sensors"),
+  getWsTelemetryUrl: () => API.replace(/^http/, "ws") + "/ws/telemetry",
   getPasses: (noradId: number, hours = 24, forceRefresh = false, minEl = 5) =>
     fetchJson<PassesResponse>(
       `/api/passes/${noradId}?hours=${hours}&min_el=${minEl}&force_refresh=${forceRefresh}`

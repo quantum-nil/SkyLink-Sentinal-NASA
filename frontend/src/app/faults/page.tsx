@@ -10,6 +10,8 @@ import {
   Play,
   Check,
   FlaskConical,
+  BrainCircuit,
+  Radio,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -23,7 +25,7 @@ import {
   Tooltip,
   Legend,
 } from "recharts";
-import { api, DiagnosisResult } from "@/lib/api";
+import { api, DiagnosisResult, PredictiveMaintenanceResponse } from "@/lib/api";
 
 const AnomalyLandscape3D = dynamic(
   () => import("@/components/AnomalyLandscape3D").then((m) => m.AnomalyLandscape3D),
@@ -54,14 +56,25 @@ export default function FaultIntelligencePage() {
     attenuation_db: number | null;
     timestamp: string;
   } | null>(null);
+  const [aiStatus, setAiStatus] = useState<PredictiveMaintenanceResponse | null>(null);
+  const [sensors, setSensors] = useState<{
+    imu: Record<string, unknown>;
+    sdr: Record<string, unknown>;
+  } | null>(null);
   const [loading, setLoading] = useState(false);
   const [timelineMode, setTimelineMode] = useState<"2D" | "3D">("3D");
   const [error, setError] = useState<string | null>(null);
 
   const loadHistory = useCallback(async () => {
     try {
-      const res = await api.getDiagnosisHistory(30);
+      const [res, ai, sen] = await Promise.all([
+        api.getDiagnosisHistory(30),
+        api.getPredictiveMaintenance(),
+        api.getHardwareSensors(),
+      ]);
       setHistory(res.faults);
+      setAiStatus(ai);
+      setSensors(sen);
     } catch {
       // ignore initial empty state
     }
@@ -522,6 +535,81 @@ export default function FaultIntelligencePage() {
           </div>
         )}
       </section>
+
+      {/* AI Predictive Maintenance & IMU/SDR Sensor Ingestion */}
+      <div className="grid gap-6 lg:grid-cols-2">
+        <section className="rounded-xl liquid-glass p-5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-base font-semibold text-white flex items-center gap-2">
+              <BrainCircuit className="h-4 w-4 text-[#8BBB92]" aria-hidden="true" />
+              AI Predictive Maintenance (scikit-learn)
+            </h2>
+            <span className="rounded-full bg-[#12544F]/60 px-2.5 py-0.5 text-[11px] font-mono text-[#8BBB92]">
+              {aiStatus?.status ?? "LOADING"}
+            </span>
+          </div>
+          {aiStatus && (
+            <div className="space-y-3 text-xs">
+              <div className="grid grid-cols-3 gap-3">
+                <div className="liquid-glass-tile p-3">
+                  <div className="text-slate-400">Training Samples</div>
+                  <div className="font-mono text-base font-bold text-white">
+                    {aiStatus.samples_count} / {aiStatus.samples_required}+
+                  </div>
+                </div>
+                <div className="liquid-glass-tile p-3">
+                  <div className="text-slate-400">Anomalies Flagged</div>
+                  <div className="font-mono text-base font-bold text-amber-300">
+                    {aiStatus.anomaly_count}
+                  </div>
+                </div>
+                <div className="liquid-glass-tile p-3">
+                  <div className="text-slate-400">Pointing Drift</div>
+                  <div className="font-mono text-base font-bold text-[#8BBB92]">
+                    {aiStatus.pointing_drift_deg_per_event !== null
+                      ? `${aiStatus.pointing_drift_deg_per_event}°/evt`
+                      : "N/A"}
+                  </div>
+                </div>
+              </div>
+              <div className="liquid-glass-tile p-3 text-slate-200">
+                <strong className="text-[#8BBB92]">Recommendation: </strong>
+                {aiStatus.maintenance_recommendation}
+              </div>
+            </div>
+          )}
+        </section>
+
+        <section className="rounded-xl liquid-glass p-5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-base font-semibold text-white flex items-center gap-2">
+              <Radio className="h-4 w-4 text-[#8BBB92]" aria-hidden="true" />
+              Hardware Add-On Sensors (IMU &amp; RTL-SDR)
+            </h2>
+            <span className="text-[11px] text-slate-400">Post-Prototype Endpoints Ready</span>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 text-xs">
+            <div className="liquid-glass-tile p-3.5 space-y-1">
+              <div className="font-semibold text-white">MPU-6050 IMU Orientation</div>
+              <div className="font-mono text-[#8BBB92]">
+                {sensors?.imu?.az_deg !== undefined
+                  ? `Az ${sensors.imu.az_deg}° • El ${sensors.imu.el_deg}°`
+                  : String(sensors?.imu?.status ?? "WAITING_FOR_SENSOR")}
+              </div>
+              <div className="text-[11px] text-slate-400">POST /api/hardware/imu-telemetry</div>
+            </div>
+            <div className="liquid-glass-tile p-3.5 space-y-1">
+              <div className="font-semibold text-white">RTL-SDR RF Link Feed</div>
+              <div className="font-mono text-[#8BBB92]">
+                {sensors?.sdr?.snr_db !== undefined
+                  ? `SNR ${sensors.sdr.snr_db} dB • RSSI ${sensors.sdr.rssi_dbm} dBm`
+                  : String(sensors?.sdr?.status ?? "WAITING_FOR_SENSOR")}
+              </div>
+              <div className="text-[11px] text-slate-400">POST /api/hardware/sdr-telemetry</div>
+            </div>
+          </div>
+        </section>
+      </div>
 
       {/* Recent Diagnosis History */}
       <section className="rounded-xl liquid-glass p-5">

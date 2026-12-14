@@ -13,6 +13,10 @@ class SatellitePositionResponse(BaseModel):
     subpoint_lon: float
     altitude_km: float
     velocity_km_s: Optional[float] = None
+    range_rate_km_s: Optional[float] = None
+    doppler_shift_khz: Optional[float] = None
+    fspl_db: Optional[float] = None
+    frequency_ghz: Optional[float] = None
     visible: bool
     tle_epoch: Optional[str] = None
     tle_age_hours: Optional[float] = None

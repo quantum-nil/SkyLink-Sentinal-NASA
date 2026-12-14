@@ -104,16 +104,34 @@ def get_or_refresh_tle(
     return record
 
 
+def _compute_doppler_and_fspl(topocentric, distance_km: float, frequency_ghz: float) -> tuple[float, float, float]:
+    """Compute radial range-rate (km/s), Doppler shift (kHz), and Free-Space Path Loss (dB)."""
+    pos_km = topocentric.position.km
+    vel_km_s = topocentric.velocity.km_per_s
+    r_mag = math.sqrt(pos_km[0] ** 2 + pos_km[1] ** 2 + pos_km[2] ** 2)
+    if r_mag > 0:
+        range_rate = (pos_km[0] * vel_km_s[0] + pos_km[1] * vel_km_s[1] + pos_km[2] * vel_km_s[2]) / r_mag
+    else:
+        range_rate = 0.0
+
+    c_km_s = 299792.458
+    f_hz = frequency_ghz * 1e9
+    doppler_khz = (-f_hz * (range_rate / c_km_s)) / 1000.0
+    fspl_db = 20.0 * math.log10(max(distance_km, 0.1)) + 20.0 * math.log10(max(frequency_ghz, 0.01)) + 92.45
+    return round(range_rate, 3), round(doppler_khz, 3), round(fspl_db, 2)
+
+
 def calculate_position(
     db: Session,
     norad_id: int,
     latitude: float,
     longitude: float,
     elevation_m: float = 0.0,
+    frequency_ghz: float = 2.2,
     max_age_hours: float = 12.0,
     force_refresh: bool = False,
 ) -> dict:
-    """Compute real-time topocentric Azimuth, Elevation, Range, Subpoint using Skyfield SGP4."""
+    """Compute real-time topocentric Azimuth, Elevation, Range, Doppler & FSPL using Skyfield SGP4."""
     record = get_or_refresh_tle(db, norad_id, max_age_hours=max_age_hours, force_refresh=force_refresh)
     satellite = EarthSatellite(record.tle_line1, record.tle_line2, record.name, _ts)
     station = wgs84.latlon(latitude, longitude, elevation_m=elevation_m)
@@ -129,6 +147,8 @@ def calculate_position(
     difference = satellite - station
     topocentric = difference.at(t)
     alt, az, distance = topocentric.altaz()
+    dist_km = float(distance.km)
+    range_rate, doppler_khz, fspl_db = _compute_doppler_and_fspl(topocentric, dist_km, frequency_ghz)
 
     tle_age_hours = None
     tle_stale = False
@@ -147,11 +167,15 @@ def calculate_position(
         "orbital_regime": record.orbital_regime or "LEO",
         "azimuth": round(float(az.degrees), 2),
         "elevation": el_deg,
-        "distance_km": round(float(distance.km), 2),
+        "distance_km": round(dist_km, 2),
         "subpoint_lat": round(float(subpoint.latitude.degrees), 4),
         "subpoint_lon": round(float(subpoint.longitude.degrees), 4),
         "altitude_km": round(float(subpoint.elevation.km), 2),
         "velocity_km_s": round(speed_km_s, 3),
+        "range_rate_km_s": range_rate,
+        "doppler_shift_khz": doppler_khz,
+        "fspl_db": fspl_db,
+        "frequency_ghz": frequency_ghz,
         "visible": el_deg > 0.0,
         "tle_epoch": record.tle_epoch,
         "tle_age_hours": tle_age_hours,
@@ -294,5 +318,139 @@ def calculate_ground_track(
         "footprint_radius_deg": footprint_radius_deg,
         "station": {"lat": latitude, "lon": longitude},
         "track": points,
+        "data_source": "CELESTRAK_SKYFIELD",
+    }
+
+
+def calculate_next_pass_timeline(
+    db: Session,
+    norad_id: int,
+    latitude: float,
+    longitude: float,
+    elevation_m: float = 0.0,
+    frequency_ghz: float = 2.2,
+    step_seconds: int = 10,
+) -> dict:
+    """Sample the next upcoming (or active) pass every step_seconds for Time-Lapse playback."""
+    passes_data = calculate_upcoming_passes(
+        db,
+        norad_id=norad_id,
+        latitude=latitude,
+        longitude=longitude,
+        elevation_m=elevation_m,
+        hours_ahead=48,
+        min_elevation_deg=5.0,
+    )
+    if not passes_data["passes"]:
+        return {
+            "norad_id": norad_id,
+            "satellite": passes_data["satellite"],
+            "pass_info": None,
+            "frames": [],
+            "data_source": "CELESTRAK_SKYFIELD",
+        }
+
+    next_pass = passes_data["passes"][0]
+    record = get_or_refresh_tle(db, norad_id)
+    satellite = EarthSatellite(record.tle_line1, record.tle_line2, record.name, _ts)
+    station = wgs84.latlon(latitude, longitude, elevation_m=elevation_m)
+
+    aos_dt = datetime.fromisoformat(next_pass["aos_utc"].replace("Z", "+00:00"))
+    los_dt = datetime.fromisoformat(next_pass["los_utc"].replace("Z", "+00:00"))
+    total_sec = max(10, int((los_dt - aos_dt).total_seconds()))
+
+    frames = []
+    for sec in range(0, total_sec + 1, step_seconds):
+        dt = aos_dt + timedelta(seconds=sec)
+        t = _ts.from_datetime(dt)
+        geo = satellite.at(t)
+        sub = wgs84.subpoint(geo)
+        topo = (satellite - station).at(t)
+        alt, az, dist = topo.altaz()
+        dist_km = float(dist.km)
+        range_rate, doppler_khz, fspl_db = _compute_doppler_and_fspl(topo, dist_km, frequency_ghz)
+        frames.append(
+            {
+                "timestamp": dt.isoformat().replace("+00:00", "Z"),
+                "azimuth": round(float(az.degrees), 2),
+                "elevation": round(float(alt.degrees), 2),
+                "distance_km": round(dist_km, 2),
+                "lat": round(float(sub.latitude.degrees), 4),
+                "lon": round(float(sub.longitude.degrees), 4),
+                "alt_km": round(float(sub.elevation.km), 2),
+                "range_rate_km_s": range_rate,
+                "doppler_shift_khz": doppler_khz,
+                "fspl_db": fspl_db,
+            }
+        )
+
+    return {
+        "norad_id": norad_id,
+        "satellite": record.name,
+        "pass_info": next_pass,
+        "frames": frames,
+        "data_source": "CELESTRAK_SKYFIELD",
+    }
+
+
+def calculate_constellation_snapshot(
+    db: Session,
+    latitude: float,
+    longitude: float,
+    elevation_m: float = 0.0,
+    norad_ids: Optional[List[int]] = None,
+) -> dict:
+    """Compute live positions, short orbits, and overlapping pass conflicts for multiple LEO satellites."""
+    target_ids = norad_ids or [25544, 25338, 28654, 33591, 57166]
+    colors = ["#8BBB92", "#38bdf8", "#f59e0b", "#a78bfa", "#fb7185"]
+
+    satellites = []
+    upcoming_windows = []
+
+    for idx, nid in enumerate(target_ids):
+        try:
+            pos = calculate_position(db, nid, latitude, longitude, elevation_m)
+            gt = calculate_ground_track(db, nid, latitude, longitude, minutes_back=10, minutes_ahead=45, step_seconds=120)
+            passes = calculate_upcoming_passes(db, nid, latitude, longitude, elevation_m, hours_ahead=12)
+            satellites.append(
+                {
+                    "norad_id": nid,
+                    "name": pos["satellite"],
+                    "color": colors[idx % len(colors)],
+                    "azimuth": pos["azimuth"],
+                    "elevation": pos["elevation"],
+                    "visible": pos["visible"],
+                    "current": gt["current"],
+                    "footprint_radius_deg": gt["footprint_radius_deg"],
+                    "track": gt["track"],
+                }
+            )
+            for p in passes["passes"][:2]:
+                upcoming_windows.append(p)
+        except Exception:
+            continue
+
+    # Detect overlapping pass windows within next 12h
+    conflicts = []
+    for i in range(len(upcoming_windows)):
+        for j in range(i + 1, len(upcoming_windows)):
+            a, b = upcoming_windows[i], upcoming_windows[j]
+            if a["norad_id"] == b["norad_id"]:
+                continue
+            if a["aos_utc"] <= b["los_utc"] and b["aos_utc"] <= a["los_utc"]:
+                conflicts.append(
+                    {
+                        "sat_a": a["satellite"],
+                        "sat_b": b["satellite"],
+                        "overlap_start_utc": max(a["aos_utc"], b["aos_utc"]),
+                        "overlap_end_utc": min(a["los_utc"], b["los_utc"]),
+                    }
+                )
+
+    return {
+        "station": {"lat": latitude, "lon": longitude},
+        "satellites": satellites,
+        "conflicts": conflicts,
+        "timestamp": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         "data_source": "CELESTRAK_SKYFIELD",
     }

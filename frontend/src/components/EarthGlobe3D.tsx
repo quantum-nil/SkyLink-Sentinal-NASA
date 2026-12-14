@@ -6,10 +6,12 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { feature } from "topojson-client";
 import type { Topology } from "topojson-specification";
 import countriesAtlas from "world-atlas/countries-110m.json";
-import type { GroundTrackResponse } from "@/lib/api";
+import type { ConstellationResponse, GroundTrackResponse } from "@/lib/api";
 
 interface EarthGlobe3DProps {
   trackData: GroundTrackResponse | null;
+  constellationData?: ConstellationResponse | null;
+  constellationMode?: boolean;
   visible: boolean;
 }
 
@@ -51,7 +53,12 @@ function buildFootprintRing(centerLat: number, centerLon: number, angularRadiusD
   return new THREE.LineLoop(geom, mat);
 }
 
-export function EarthGlobe3D({ trackData, visible }: EarthGlobe3DProps) {
+export function EarthGlobe3D({
+  trackData,
+  constellationData = null,
+  constellationMode = false,
+  visible,
+}: EarthGlobe3DProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const dynamicGroupRef = useRef<THREE.Group | null>(null);
 
@@ -196,6 +203,43 @@ export function EarthGlobe3D({ trackData, visible }: EarthGlobe3DProps) {
       const child = dynGroup.children[0];
       dynGroup.remove(child);
     }
+
+    if (constellationMode && constellationData) {
+      // Ground Station Pin
+      const stnPos = latLonToVec3(constellationData.station.lat, constellationData.station.lon, 1.012);
+      const stnMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(0.024, 16, 16),
+        new THREE.MeshBasicMaterial({ color: 0xffffff })
+      );
+      stnMesh.position.copy(stnPos);
+      dynGroup.add(stnMesh);
+
+      for (const sat of constellationData.satellites) {
+        const hexColor = new THREE.Color(sat.color);
+        const pts = sat.track.map((pt) =>
+          latLonToVec3(pt.lat, pt.lon, EARTH_RADIUS + Math.min(0.28, Math.max(0.055, pt.alt_km / 6371)))
+        );
+        if (pts.length > 1) {
+          dynGroup.add(
+            new THREE.Line(
+              new THREE.BufferGeometry().setFromPoints(pts),
+              new THREE.LineBasicMaterial({ color: hexColor, transparent: true, opacity: 0.75 })
+            )
+          );
+        }
+        const satOrbitR =
+          EARTH_RADIUS + Math.min(0.28, Math.max(0.06, sat.current.alt_km / 6371));
+        const satPos = latLonToVec3(sat.current.lat, sat.current.lon, satOrbitR);
+        const satMesh = new THREE.Mesh(
+          new THREE.SphereGeometry(0.025, 14, 14),
+          new THREE.MeshBasicMaterial({ color: hexColor })
+        );
+        satMesh.position.copy(satPos);
+        dynGroup.add(satMesh);
+      }
+      return;
+    }
+
     if (!trackData) return;
 
     const satOrbitR = EARTH_RADIUS + Math.min(0.28, Math.max(0.06, trackData.current.alt_km / 6371));
@@ -270,7 +314,7 @@ export function EarthGlobe3D({ trackData, visible }: EarthGlobe3DProps) {
         )
       );
     }
-  }, [trackData, visible]);
+  }, [trackData, constellationData, constellationMode, visible]);
 
   return (
     <div className="relative w-full h-[320px] sm:h-[360px]">

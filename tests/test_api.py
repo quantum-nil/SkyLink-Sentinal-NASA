@@ -166,3 +166,35 @@ def test_system_reset_logs_clears_and_audits():
     events = client.get("/api/events").json()["events"]
     assert len(events) == 1
     assert events[0]["event_type"] == "RECOVERY"
+
+
+def test_doppler_fspl_timelapse_constellation_ai_and_ws():
+    # 1. Doppler & FSPL on satellite position
+    pos = client.get("/api/satellite/25544").json()
+    assert "doppler_shift_khz" in pos and pos["doppler_shift_khz"] is not None
+    assert "fspl_db" in pos and pos["fspl_db"] > 100.0
+
+    # 2. Next pass timeline for Time-Lapse
+    tl = client.get("/api/passes/25544/next-timeline?step_seconds=20").json()
+    assert tl["norad_id"] == 25544
+    assert isinstance(tl["frames"], list)
+
+    # 3. Constellation snapshot
+    con = client.get("/api/constellation").json()
+    assert len(con["satellites"]) >= 3
+
+    # 4. IMU / SDR ingestion + Predictive Maintenance
+    imu = client.post("/api/hardware/imu-telemetry", json={"az_deg": 120.5, "el_deg": 45.2})
+    assert imu.status_code == 200
+    sdr = client.post("/api/hardware/sdr-telemetry", json={"frequency_mhz": 137.1, "snr_db": 18.4, "rssi_dbm": -72.0})
+    assert sdr.status_code == 200
+
+    ai = client.get("/api/ai/predictive-maintenance").json()
+    assert ai["model"] == "scikit-learn IsolationForest"
+    assert ai["status"] in ("INSUFFICIENT_DATA", "TRAINED")
+
+    # 5. Live WebSocket telemetry frame
+    with client.websocket_connect("/ws/telemetry") as ws:
+        frame = ws.receive_json()
+        assert "tracking" in frame
+        assert "position" in frame

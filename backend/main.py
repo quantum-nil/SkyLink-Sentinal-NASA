@@ -10,11 +10,13 @@ from datetime import datetime, timezone
 from typing import Optional
 
 import requests
-from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from ai_predictor import run_predictive_maintenance
 from database import (
     FaultEventRecord,
     MotorEventRecord,
@@ -41,7 +43,14 @@ from models import (
     WeatherAnalyzeRequest,
     WeatherAnalyzeResponse,
 )
-from satellite import DEFAULT_SATELLITES, calculate_ground_track, calculate_position, calculate_upcoming_passes
+from satellite import (
+    DEFAULT_SATELLITES,
+    calculate_constellation_snapshot,
+    calculate_ground_track,
+    calculate_next_pass_timeline,
+    calculate_position,
+    calculate_upcoming_passes,
+)
 from weather import (
     calculate_weather_risk,
     fetch_hourly_open_meteo_forecast,
@@ -57,6 +66,8 @@ _runtime_state = {
     "last_commanded_az": None,
     "last_commanded_el": None,
     "last_esp32_telemetry": None,
+    "last_imu_telemetry": None,
+    "last_sdr_telemetry": None,
     "daemon_running": False,
     "daemon_last_tick": None,
     "daemon_tick_count": 0,
@@ -395,6 +406,7 @@ def get_satellite_position(
             latitude=cfg.latitude,
             longitude=cfg.longitude,
             elevation_m=cfg.elevation_m,
+            frequency_ghz=cfg.default_frequency_ghz,
             force_refresh=force_refresh,
         )
     except Exception as exc:
@@ -464,6 +476,41 @@ def get_satellite_ground_track(
         )
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Failed to compute ground track: {exc}")
+
+
+@app.get("/api/passes/{norad_id}/next-timeline")
+def get_next_pass_timeline(
+    norad_id: int,
+    step_seconds: int = Query(10, ge=5, le=60),
+    db: Session = Depends(get_db),
+):
+    cfg = _get_config(db)
+    try:
+        return calculate_next_pass_timeline(
+            db,
+            norad_id=norad_id,
+            latitude=cfg.latitude,
+            longitude=cfg.longitude,
+            elevation_m=cfg.elevation_m,
+            frequency_ghz=cfg.default_frequency_ghz,
+            step_seconds=step_seconds,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Failed to compute pass timeline: {exc}")
+
+
+@app.get("/api/constellation")
+def get_constellation(db: Session = Depends(get_db)):
+    cfg = _get_config(db)
+    try:
+        return calculate_constellation_snapshot(
+            db,
+            latitude=cfg.latitude,
+            longitude=cfg.longitude,
+            elevation_m=cfg.elevation_m,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Failed to compute constellation snapshot: {exc}")
 
 
 @app.get("/api/tracking/state")
@@ -1246,3 +1293,113 @@ def reset_operation_logs(db: Session = Depends(get_db)):
         output_values=deleted,
     )
     return {"status": "RESET_COMPLETE", "deleted": deleted, "timestamp": utc_now_iso()}
+
+
+class ImuTelemetryPayload(BaseModel):
+    az_deg: float
+    el_deg: float
+    pitch_deg: Optional[float] = None
+    roll_deg: Optional[float] = None
+    yaw_deg: Optional[float] = None
+    temp_c: Optional[float] = None
+
+
+class SdrTelemetryPayload(BaseModel):
+    frequency_mhz: float
+    snr_db: float
+    rssi_dbm: float
+    doppler_measured_khz: Optional[float] = None
+
+
+@app.post("/api/hardware/imu-telemetry", dependencies=[Depends(require_control_auth)])
+def post_imu_telemetry(payload: ImuTelemetryPayload, db: Session = Depends(get_db)):
+    data = payload.model_dump()
+    data["timestamp"] = utc_now_iso()
+    data["data_source"] = "MPU6050_IMU"
+    _runtime_state["last_imu_telemetry"] = data
+    _log_system_event(
+        db,
+        event_type="HARDWARE",
+        description=f"MPU-6050 IMU orientation received: Az={payload.az_deg:.1f}°, El={payload.el_deg:.1f}°.",
+        data_source="MPU6050_IMU",
+        output_values=data,
+    )
+    return {"status": "RECORDED", "imu": data}
+
+
+@app.post("/api/hardware/sdr-telemetry", dependencies=[Depends(require_control_auth)])
+def post_sdr_telemetry(payload: SdrTelemetryPayload, db: Session = Depends(get_db)):
+    data = payload.model_dump()
+    data["timestamp"] = utc_now_iso()
+    data["data_source"] = "RTL_SDR"
+    _runtime_state["last_sdr_telemetry"] = data
+    _log_system_event(
+        db,
+        event_type="HARDWARE",
+        description=f"RTL-SDR RF telemetry: SNR={payload.snr_db:.1f} dB, RSSI={payload.rssi_dbm:.1f} dBm @ {payload.frequency_mhz:.3f} MHz.",
+        data_source="RTL_SDR",
+        output_values=data,
+    )
+    return {"status": "RECORDED", "sdr": data}
+
+
+@app.get("/api/hardware/sensors")
+def get_hardware_sensors():
+    return {
+        "imu": _runtime_state["last_imu_telemetry"] or {"status": "WAITING_FOR_SENSOR", "data_source": "MPU6050_IMU"},
+        "sdr": _runtime_state["last_sdr_telemetry"] or {"status": "WAITING_FOR_SENSOR", "data_source": "RTL_SDR"},
+        "timestamp": utc_now_iso(),
+    }
+
+
+@app.get("/api/ai/predictive-maintenance")
+def get_predictive_maintenance(db: Session = Depends(get_db)):
+    return run_predictive_maintenance(db)
+
+
+@app.websocket("/ws/telemetry")
+async def websocket_telemetry(websocket: WebSocket):
+    await websocket.accept()
+    try:
+        while True:
+            db = SessionLocal()
+            try:
+                cfg = _get_config(db)
+                norad_id = _runtime_state["active_norad_id"]
+                pos = None
+                try:
+                    pos = calculate_position(
+                        db,
+                        norad_id=norad_id,
+                        latitude=cfg.latitude,
+                        longitude=cfg.longitude,
+                        elevation_m=cfg.elevation_m,
+                        frequency_ghz=cfg.default_frequency_ghz,
+                    )
+                except Exception:
+                    pos = None
+
+                payload = {
+                    "timestamp": utc_now_iso(),
+                    "tracking": {
+                        "tracking_active": _runtime_state["tracking_active"],
+                        "active_norad_id": norad_id,
+                        "auto_tracking_enabled": cfg.auto_tracking_enabled,
+                        "daemon_running": _runtime_state["daemon_running"],
+                        "daemon_tick_count": _runtime_state["daemon_tick_count"],
+                    },
+                    "position": pos,
+                    "sensors": {
+                        "imu": _runtime_state["last_imu_telemetry"],
+                        "sdr": _runtime_state["last_sdr_telemetry"],
+                    },
+                }
+            finally:
+                db.close()
+
+            await websocket.send_json(payload)
+            await asyncio.sleep(2.0)
+    except WebSocketDisconnect:
+        return
+    except Exception:
+        return
