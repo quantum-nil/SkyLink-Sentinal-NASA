@@ -56,13 +56,13 @@ export function SkyPolarPlot({
         className="overflow-visible"
       >
         {/* Elevation rings: 0° (horizon), 30°, 60° */}
-        <circle cx={cx} cy={cy} r={maxR} fill="#080808" stroke="#D41514" strokeWidth="1.5" strokeOpacity="0.65" />
-        <circle cx={cx} cy={cy} r={(maxR * 2) / 3} fill="none" stroke="#17191C" strokeDasharray="3 3" />
-        <circle cx={cx} cy={cy} r={maxR / 3} fill="none" stroke="#17191C" strokeDasharray="3 3" />
+        <circle cx={cx} cy={cy} r={maxR} fill="#000000" stroke="#8F00FF" strokeWidth="1.5" strokeOpacity="0.65" />
+        <circle cx={cx} cy={cy} r={(maxR * 2) / 3} fill="none" stroke="#000370" strokeDasharray="3 3" />
+        <circle cx={cx} cy={cy} r={maxR / 3} fill="none" stroke="#000370" strokeDasharray="3 3" />
 
         {/* Crosshairs */}
-        <line x1={cx - maxR} y1={cy} x2={cx + maxR} y2={cy} stroke="#17191C" strokeWidth="1" />
-        <line x1={cx} y1={cy - maxR} x2={cx} y2={cy + maxR} stroke="#17191C" strokeWidth="1" />
+        <line x1={cx - maxR} y1={cy} x2={cx + maxR} y2={cy} stroke="#000370" strokeWidth="1" />
+        <line x1={cx} y1={cy - maxR} x2={cx} y2={cy + maxR} stroke="#000370" strokeWidth="1" />
 
         {/* Cardinal Labels */}
         <text x={cx} y={cy - maxR - 8} textAnchor="middle" fill="#94a3b8" fontSize="11" fontWeight="600">
@@ -88,7 +88,7 @@ export function SkyPolarPlot({
 
         {/* Next Pass Trajectory Arc */}
         {passPath && (
-          <path d={passPath} fill="none" stroke="#929DA7" strokeWidth="2" strokeDasharray="4 3" opacity={0.85} />
+          <path d={passPath} fill="none" stroke="#B8860B" strokeWidth="2" strokeDasharray="4 3" opacity={0.85} />
         )}
 
         {/* Vector line from zenith/center to satellite */}
@@ -97,7 +97,7 @@ export function SkyPolarPlot({
           y1={cy}
           x2={satPt.x}
           y2={satPt.y}
-          stroke={visible ? "#929DA7" : "#f59e0b"}
+          stroke={visible ? "#B8860B" : "#f59e0b"}
           strokeWidth="1.5"
           opacity={0.75}
         />
@@ -107,8 +107,8 @@ export function SkyPolarPlot({
           cx={satPt.x}
           cy={satPt.y}
           r={7}
-          fill={visible ? "#929DA7" : "#f59e0b"}
-          stroke="#080808"
+          fill={visible ? "#B8860B" : "#f59e0b"}
+          stroke="#000000"
           strokeWidth="2"
         />
         <circle
@@ -116,7 +116,7 @@ export function SkyPolarPlot({
           cy={satPt.y}
           r={12}
           fill="none"
-          stroke={visible ? "#D41514" : "#f59e0b"}
+          stroke={visible ? "#8F00FF" : "#f59e0b"}
           strokeWidth="1.5"
           opacity={0.7}
         />

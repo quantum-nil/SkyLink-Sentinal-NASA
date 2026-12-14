@@ -67,7 +67,7 @@ export default function LandingLoginPage() {
   return (
     <div className="mx-auto flex min-h-[75vh] max-w-4xl flex-col items-center justify-center py-6">
       <div className="mb-8 text-center space-y-3">
-        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#D41514]/35 text-[#929DA7] ring-1 ring-[#929DA7]/40 shadow-lg">
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#8F00FF]/35 text-[#B8860B] ring-1 ring-[#B8860B]/40 shadow-lg">
           <Radio className="h-7 w-7" aria-hidden="true" />
         </div>
         <h1 className="text-3xl font-bold tracking-tight text-white">SKYLINK SENTINEL</h1>
@@ -81,7 +81,7 @@ export default function LandingLoginPage() {
         {/* Operator Login Panel */}
         <section className="rounded-xl liquid-glass p-6 space-y-5">
           <div className="flex items-center gap-2.5 border-b border-white/10 pb-3">
-            <Lock className="h-5 w-5 text-[#929DA7]" aria-hidden="true" />
+            <Lock className="h-5 w-5 text-[#B8860B]" aria-hidden="true" />
             <div>
               <h2 className="text-base font-semibold text-white">Operator Login</h2>
               <p className="text-xs text-slate-400">Live ground-station &amp; hardware control</p>
@@ -127,7 +127,7 @@ export default function LandingLoginPage() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-[#D41514] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#929DA7] hover:text-[#080808] disabled:opacity-50"
+              className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-[#8F00FF] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#B8860B] hover:text-[#000000] disabled:opacity-50"
             >
               <ShieldCheck className="h-4 w-4" aria-hidden="true" />
               {loading ? "Verifying..." : "Log In to Mission Control"}
@@ -139,7 +139,7 @@ export default function LandingLoginPage() {
         <section className="rounded-xl liquid-glass p-6 flex flex-col justify-between space-y-5">
           <div className="space-y-4">
             <div className="flex items-center gap-2.5 border-b border-white/10 pb-3">
-              <Sparkles className="h-5 w-5 text-[#929DA7]" aria-hidden="true" />
+              <Sparkles className="h-5 w-5 text-[#B8860B]" aria-hidden="true" />
               <div>
                 <h2 className="text-base font-semibold text-white">Exhibition &amp; Demo Mode</h2>
                 <p className="text-xs text-slate-400">Instant walkthrough without credentials</p>
@@ -150,7 +150,7 @@ export default function LandingLoginPage() {
               Explore live <strong>CelesTrak + Skyfield</strong> orbital tracking, the{" "}
               <strong>3D Orbital Globe</strong>, <strong>ITU-R P.618</strong> weather attenuation,
               and test all 4 fault-diagnosis scenarios with a clear{" "}
-              <span className="text-[#929DA7] font-semibold">Demo / Exhibition Mode</span> banner.
+              <span className="text-[#B8860B] font-semibold">Demo / Exhibition Mode</span> banner.
             </p>
 
             <ul className="space-y-1.5 text-xs text-slate-300">
@@ -163,7 +163,7 @@ export default function LandingLoginPage() {
           <button
             type="button"
             onClick={handleDemoEntry}
-            className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-[#929DA7]/50 bg-[#17191C]/50 px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#D41514]"
+            className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-[#B8860B]/50 bg-[#000370]/50 px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#8F00FF]"
           >
             <span>Try Demo Mode</span>
             <ArrowRight className="h-4 w-4" aria-hidden="true" />

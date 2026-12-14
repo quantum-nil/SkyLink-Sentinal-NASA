@@ -91,7 +91,7 @@ export function TelemetryRibbon3D({
 
     scene.add(new THREE.AmbientLight(0xffffff, 0.9));
 
-    const grid = new THREE.GridHelper(2.4, 12, 0xd41514, 0x17191c);
+    const grid = new THREE.GridHelper(2.4, 12, 0x8f00ff, 0x000370);
     scene.add(grid);
 
     const g = new THREE.Group();
@@ -173,7 +173,7 @@ export function TelemetryRibbon3D({
         className="w-full h-full cursor-grab active:cursor-grabbing"
         aria-label={legendText}
       />
-      <div className="pointer-events-none absolute bottom-1 left-2 right-2 flex items-center justify-between text-[10px] text-slate-300 bg-[#080808]/70 rounded px-2 py-1">
+      <div className="pointer-events-none absolute bottom-1 left-2 right-2 flex items-center justify-between text-[10px] text-slate-300 bg-[#000000]/70 rounded px-2 py-1">
         <span>{legendText}</span>
         <span>Drag to rotate • Scroll to zoom</span>
       </div>

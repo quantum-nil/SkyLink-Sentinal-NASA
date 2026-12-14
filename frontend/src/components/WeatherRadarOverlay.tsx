@@ -44,7 +44,7 @@ export function WeatherRadarOverlay({ lat, lon, radar }: WeatherRadarOverlayProp
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="text-xs text-slate-300">
           Station:{" "}
-          <span className="font-mono text-[#929DA7]">
+          <span className="font-mono text-[#B8860B]">
             {lat.toFixed(3)}°, {lon.toFixed(3)}°
           </span>{" "}
           •{" "}
@@ -64,7 +64,7 @@ export function WeatherRadarOverlay({ lat, lon, radar }: WeatherRadarOverlayProp
               onClick={() => setZoom(z)}
               className={`rounded-md px-2 py-0.5 font-mono text-[11px] border ${
                 zoom === z
-                  ? "border-[#929DA7] bg-[#D41514]/40 text-white"
+                  ? "border-[#B8860B] bg-[#8F00FF]/40 text-white"
                   : "border-white/15 bg-white/5 text-slate-300 hover:bg-white/10"
               }`}
             >
@@ -75,7 +75,7 @@ export function WeatherRadarOverlay({ lat, lon, radar }: WeatherRadarOverlayProp
       </div>
 
       {/* 3x3 Tile Viewport */}
-      <div className="relative w-full h-64 overflow-hidden rounded-xl border border-[#929DA7]/25 bg-[#080808]">
+      <div className="relative w-full h-64 overflow-hidden rounded-xl border border-[#B8860B]/25 bg-[#000000]">
         <div className="grid grid-cols-3 grid-rows-3 w-full h-full">
           {gridOffsets.map((dy) =>
             gridOffsets.map((dx) => {
@@ -114,10 +114,10 @@ export function WeatherRadarOverlay({ lat, lon, radar }: WeatherRadarOverlayProp
           style={{ left: `${pinLeftPct}%`, top: `${pinTopPct}%` }}
           className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center"
         >
-          <div className="relative flex h-7 w-7 items-center justify-center rounded-full bg-[#D41514]/60 ring-2 ring-[#929DA7] shadow-lg">
+          <div className="relative flex h-7 w-7 items-center justify-center rounded-full bg-[#8F00FF]/60 ring-2 ring-[#B8860B] shadow-lg">
             <Radio className="h-3.5 w-3.5 text-white" aria-hidden="true" />
           </div>
-          <span className="mt-1 rounded bg-[#080808]/85 px-1.5 py-0.5 text-[10px] font-semibold text-[#929DA7] border border-[#929DA7]/30 whitespace-nowrap">
+          <span className="mt-1 rounded bg-[#000000]/85 px-1.5 py-0.5 text-[10px] font-semibold text-[#B8860B] border border-[#B8860B]/30 whitespace-nowrap">
             Ground Station
           </span>
         </div>

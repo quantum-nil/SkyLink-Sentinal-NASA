@@ -109,7 +109,7 @@ export default function SettingsPage() {
     <div className="space-y-6 max-w-5xl mx-auto">
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-white flex items-center gap-2.5">
-          <Settings className="h-6 w-6 text-[#929DA7]" aria-hidden="true" />
+          <Settings className="h-6 w-6 text-[#B8860B]" aria-hidden="true" />
           Settings &amp; Station Configuration
         </h1>
         <p className="text-sm text-slate-400">
@@ -229,7 +229,7 @@ export default function SettingsPage() {
 
           <section className="rounded-xl liquid-glass p-5 space-y-4">
             <h2 className="text-base font-semibold text-white flex items-center gap-2">
-              <Shield className="h-4 w-4 text-[#929DA7]" aria-hidden="true" />
+              <Shield className="h-4 w-4 text-[#B8860B]" aria-hidden="true" />
               Hardware &amp; Control Auth
             </h2>
 
@@ -252,7 +252,7 @@ export default function SettingsPage() {
                 <label htmlFor="st-key" className="block text-xs text-slate-300">
                   Control API Key (X-API-Key)
                 </label>
-                <span className="text-[11px] text-[#929DA7]">
+                <span className="text-[11px] text-[#B8860B]">
                   {authEnforced ? "Auth Enforced" : "Open Local Mode"}
                 </span>
               </div>
@@ -277,7 +277,7 @@ export default function SettingsPage() {
                 type="checkbox"
                 checked={autoTrack}
                 onChange={(e) => setAutoTrack(e.target.checked)}
-                className="h-4 w-4 accent-[#929DA7]"
+                className="h-4 w-4 accent-[#B8860B]"
               />
             </label>
           </section>
@@ -286,7 +286,7 @@ export default function SettingsPage() {
         <div className="grid gap-6 md:grid-cols-2">
           <section className="rounded-xl liquid-glass p-5 space-y-3">
             <h2 className="text-base font-semibold text-white flex items-center gap-2">
-              <Bell className="h-4 w-4 text-[#929DA7]" aria-hidden="true" />
+              <Bell className="h-4 w-4 text-[#B8860B]" aria-hidden="true" />
               Alert Preferences
             </h2>
             <label className="flex items-center justify-between text-xs text-slate-200 cursor-pointer">
@@ -295,7 +295,7 @@ export default function SettingsPage() {
                 type="checkbox"
                 checked={notifyCritical}
                 onChange={(e) => setNotifyCritical(e.target.checked)}
-                className="h-4 w-4 accent-[#929DA7]"
+                className="h-4 w-4 accent-[#B8860B]"
               />
             </label>
             <label className="flex items-center justify-between text-xs text-slate-200 cursor-pointer">
@@ -304,14 +304,14 @@ export default function SettingsPage() {
                 type="checkbox"
                 checked={notifyRain}
                 onChange={(e) => setNotifyRain(e.target.checked)}
-                className="h-4 w-4 accent-[#929DA7]"
+                className="h-4 w-4 accent-[#B8860B]"
               />
             </label>
           </section>
 
           <section className="rounded-xl liquid-glass p-5 space-y-3">
             <h2 className="text-base font-semibold text-white flex items-center gap-2">
-              <Palette className="h-4 w-4 text-[#929DA7]" aria-hidden="true" />
+              <Palette className="h-4 w-4 text-[#B8860B]" aria-hidden="true" />
               Display &amp; Theme
             </h2>
             <label className="flex items-center justify-between text-xs text-slate-200 cursor-pointer">
@@ -320,7 +320,7 @@ export default function SettingsPage() {
                 type="checkbox"
                 checked={softTheme}
                 onChange={(e) => setSoftTheme(e.target.checked)}
-                className="h-4 w-4 accent-[#929DA7]"
+                className="h-4 w-4 accent-[#B8860B]"
               />
             </label>
             {config && (
@@ -335,7 +335,7 @@ export default function SettingsPage() {
           <button
             type="submit"
             disabled={saving}
-            className="inline-flex items-center gap-2 rounded-lg bg-[#D41514] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#929DA7] hover:text-[#080808] disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-lg bg-[#8F00FF] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#B8860B] hover:text-[#000000] disabled:opacity-50"
           >
             <Save className="h-4 w-4" aria-hidden="true" />
             {saving ? "Saving..." : "Save All Settings"}

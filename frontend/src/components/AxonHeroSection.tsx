@@ -90,10 +90,11 @@ function createSoftMatcapTexture(): THREE.CanvasTexture {
     size * 0.5,
     size * 0.5
   );
-  grad.addColorStop(0, "#ffffff");
-  grad.addColorStop(0.35, "#929DA7");
-  grad.addColorStop(0.72, "#D41514");
-  grad.addColorStop(1, "#080808");
+  grad.addColorStop(0, "#FFFFFF");
+  grad.addColorStop(0.32, "#B8860B");
+  grad.addColorStop(0.65, "#8F00FF");
+  grad.addColorStop(0.88, "#000370");
+  grad.addColorStop(1, "#000000");
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
   const tex = new THREE.CanvasTexture(c);
@@ -413,13 +414,15 @@ void main() {
   if (length(uv) > 0.5) discard;
   if (vScale < 0.1) discard;
 
-  // Harmonized with site palette: #080808 / #17191C / #D41514 / #929DA7
-  vec3 charcoal = vec3(0.090, 0.098, 0.110);   // #17191C
-  vec3 steelGrey = vec3(0.573, 0.616, 0.655);  // #929DA7
-  vec3 crimson = vec3(0.831, 0.082, 0.078);    // #D41514
+  // Harmonized with site palette: #000000 / #000370 / #8F00FF / #B8860B / #FFFFFF
+  vec3 neonBlue = vec3(0.0, 0.012, 0.439);  // #000370
+  vec3 violet = vec3(0.561, 0.0, 1.0);      // #8F00FF
+  vec3 gold = vec3(0.722, 0.525, 0.043);    // #B8860B
+  vec3 pureWhite = vec3(1.0, 1.0, 1.0);     // #FFFFFF
 
-  vec3 baseCol = mix(charcoal * 0.7, steelGrey * 0.85, vRandom.x);
-  baseCol = mix(baseCol, crimson, pow(vRandom.z, 24.0));
+  vec3 baseCol = mix(neonBlue * 0.85, violet * 0.9, vRandom.x);
+  baseCol = mix(baseCol, gold, pow(vRandom.z, 18.0));
+  baseCol = mix(baseCol, pureWhite, pow(vRandom.z, 60.0));
 
   float sparkle = 0.5 + (0.4 + sin(uTime * 4.0 + vRandom.y * 20.0)) * pow(vRandom.z, 10.0) * 2.5;
   baseCol *= sparkle;
@@ -506,13 +509,13 @@ export function AxonHeroSection() {
     const renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: false,
-      alpha: false,
+      alpha: true,
       powerPreference: "high-performance",
     });
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     renderer.setPixelRatio(dpr);
     renderer.setSize(container.clientWidth, container.clientHeight, false);
-    renderer.setClearColor(0x080808, 1);
+    renderer.setClearColor(0x000000, 0);
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(
@@ -953,8 +956,10 @@ export function AxonHeroSection() {
     <section
       ref={containerRef}
       aria-label="SkyLink Sentinel Interactive Orbital Hero"
-      className="relative w-full h-screen min-h-[680px] overflow-hidden bg-[#080808]"
+      className="relative w-full h-screen min-h-[680px] overflow-hidden bg-[#000000]"
       style={{
+        backgroundImage:
+          "linear-gradient(90deg, #000000 0%, rgba(0, 3, 112, 0.78) 30%, rgba(143, 0, 255, 0.28) 62%, rgba(184, 134, 11, 0.2) 86%, rgba(255, 255, 255, 0.08) 100%)",
         fontFamily: '"SF Mono", "Menlo", "Consolas", "Liberation Mono", monospace',
         fontSize: "13px",
         lineHeight: 1.35,
@@ -971,8 +976,8 @@ export function AxonHeroSection() {
 
       {/* Layer 2: Thin Monospace UI Overlay */}
       <div className="pointer-events-none absolute inset-0 z-10">
-        {/* Brand (Top-Left Solid Glass Panel) */}
-        <div className="pointer-events-auto absolute top-5 left-6 flex items-center gap-3.5 rounded-xl border border-[#929DA7]/20 bg-[#080808]/75 px-3.5 py-2 backdrop-blur-sm shadow-[0_8px_32px_rgba(0,0,0,0.45)]">
+        {/* Brand (Top-Left Transparent Glass Panel) */}
+        <div className="pointer-events-auto absolute top-5 left-6 flex items-center gap-3.5 rounded-xl border border-white/20 bg-white/[0.06] px-3.5 py-2 backdrop-blur-xl shadow-[inset_0_1px_0_rgba(255,255,255,0.25),0_8px_32px_rgba(0,0,0,0.35)]">
           <svg width="36" height="36" viewBox="0 0 40 40" aria-hidden="true">
             <circle
               cx="20"
@@ -991,17 +996,17 @@ export function AxonHeroSection() {
             <div className="text-[18px] font-bold text-white leading-none">
               SKYLINK SENTINEL
             </div>
-            <div className="mt-1 text-[11px] text-[#929DA7]/90">
+            <div className="mt-1 text-[11px] text-[#B8860B]/90">
               GROUND STATION RELIABILITY
             </div>
           </div>
         </div>
 
-        {/* Top-Right Solid Glass Panel: Status Pills + Settings/Help/Operator + Counter ("10") */}
-        <div className="pointer-events-auto absolute top-5 right-6 flex items-center justify-end gap-2 flex-wrap max-w-[calc(100%-340px)] rounded-xl border border-[#929DA7]/20 bg-[#080808]/75 px-3 py-1.5 backdrop-blur-sm shadow-[0_8px_32px_rgba(0,0,0,0.45)]">
+        {/* Top-Right Transparent Glass Panel: Status Pills + Settings/Help/Operator */}
+        <div className="pointer-events-auto absolute top-5 right-6 flex items-center justify-end gap-2 flex-wrap max-w-[calc(100%-340px)] rounded-xl border border-white/20 bg-white/[0.06] px-3 py-1.5 backdrop-blur-xl shadow-[inset_0_1px_0_rgba(255,255,255,0.25),0_8px_32px_rgba(0,0,0,0.35)]">
           {trackingLive.active && (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#D41514]/40 px-2.5 py-1 text-[11px] font-semibold text-[#c8e3cc] ring-1 ring-[#929DA7]/50 backdrop-blur-md">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#929DA7] animate-pulse" />
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#8F00FF]/40 px-2.5 py-1 text-[11px] font-semibold text-[#c8e3cc] ring-1 ring-[#B8860B]/50 backdrop-blur-md">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#B8860B] animate-pulse" />
               TRACKING #{trackingLive.noradId}
             </span>
           )}
@@ -1037,7 +1042,7 @@ export function AxonHeroSection() {
 
           {config && (
             <span className="hidden xl:inline-flex items-center gap-1 rounded-full border border-white/12 bg-white/6 px-2.5 py-1 text-[11px] text-slate-300 backdrop-blur-md">
-              <MapPin className="h-3 w-3 text-[#929DA7]" aria-hidden="true" />
+              <MapPin className="h-3 w-3 text-[#B8860B]" aria-hidden="true" />
               {config.latitude.toFixed(2)}°, {config.longitude.toFixed(2)}°
             </span>
           )}
@@ -1046,7 +1051,7 @@ export function AxonHeroSection() {
             href="/settings"
             className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/12 px-3 py-1.5 text-[11px] font-medium text-white backdrop-blur-md hover:bg-white/20 transition-colors"
           >
-            <Settings className="h-3.5 w-3.5 text-[#929DA7]" aria-hidden="true" />
+            <Settings className="h-3.5 w-3.5 text-[#B8860B]" aria-hidden="true" />
             <span className="hidden sm:inline">Settings</span>
           </Link>
 
@@ -1055,7 +1060,7 @@ export function AxonHeroSection() {
             className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/8 px-3 py-1.5 text-[11px] font-medium text-slate-200 backdrop-blur-md hover:bg-white/15"
             title="Help & Scientific Documentation"
           >
-            <HelpCircle className="h-3.5 w-3.5 text-[#929DA7]" aria-hidden="true" />
+            <HelpCircle className="h-3.5 w-3.5 text-[#B8860B]" aria-hidden="true" />
             <span className="hidden lg:inline">Help</span>
           </Link>
 
@@ -1064,7 +1069,7 @@ export function AxonHeroSection() {
             className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/8 px-3 py-1.5 text-[11px] font-medium text-slate-200 backdrop-blur-md hover:bg-white/15"
             title="Switch Operator / Demo Mode"
           >
-            <UserCheck className="h-3.5 w-3.5 text-[#929DA7]" aria-hidden="true" />
+            <UserCheck className="h-3.5 w-3.5 text-[#B8860B]" aria-hidden="true" />
             <span className="hidden md:inline">
               {sessionMode ? sessionMode.username : "Login / Demo"}
             </span>
@@ -1082,8 +1087,8 @@ export function AxonHeroSection() {
                 onClick={() => setActiveTag(tag)}
                 className={`px-[9px] py-[5px] text-[11px] transition-colors rounded-sm ${
                   active
-                    ? "bg-[#D41514] text-white font-bold"
-                    : "bg-[#17191C]/75 text-[#d7ece0] hover:bg-[#D41514]/75 border border-[#929DA7]/20"
+                    ? "bg-[#8F00FF] text-white font-bold"
+                    : "bg-[#000370]/75 text-[#d7ece0] hover:bg-[#8F00FF]/75 border border-[#B8860B]/20"
                 }`}
               >
                 {tag}
@@ -1100,9 +1105,9 @@ export function AxonHeroSection() {
           {visibleCards.map((c) => (
             <div
               key={c.video}
-              className="py-[16px] border-t border-[#929DA7]/25"
+              className="py-[16px] border-t border-[#B8860B]/25"
             >
-              <div className="h-[150px] rounded-[2px] bg-[#080808] overflow-hidden border border-[#17191C]">
+              <div className="h-[150px] rounded-[2px] bg-[#000000] overflow-hidden border border-[#000370]">
                 <video
                   src={c.video}
                   autoPlay
@@ -1115,7 +1120,7 @@ export function AxonHeroSection() {
               </div>
               <div className="mt-[10px] flex justify-between gap-4 text-[12px]">
                 <div className="text-white whitespace-pre-line">{c.left}</div>
-                <div className="text-[#929DA7]/80 text-right whitespace-pre-line">
+                <div className="text-[#B8860B]/80 text-right whitespace-pre-line">
                   {c.right}
                 </div>
               </div>
@@ -1123,10 +1128,10 @@ export function AxonHeroSection() {
           ))}
         </div>
 
-        {/* Right Text Column */}
-        <div className="pointer-events-auto absolute left-6 right-6 bottom-16 md:left-auto md:bottom-auto md:top-1/2 md:-translate-y-1/2 md:right-6 lg:right-[72px] md:w-[340px] lg:w-[400px] space-y-5 md:space-y-[1.75em] rounded-xl border border-[#929DA7]/20 bg-[#080808]/75 p-5 backdrop-blur-sm shadow-[0_8px_32px_rgba(0,0,0,0.45)]">
+        {/* Right Text Column (Transparent Frosted Glass Panel) */}
+        <div className="pointer-events-auto absolute left-6 right-6 bottom-16 md:left-auto md:bottom-auto md:top-1/2 md:-translate-y-1/2 md:right-6 lg:right-[72px] md:w-[340px] lg:w-[400px] space-y-5 md:space-y-[1.75em] rounded-xl border border-white/20 bg-white/[0.06] p-5 backdrop-blur-xl shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_12px_36px_rgba(0,0,0,0.35)]">
           <div>
-            <h2 className="text-[13px] font-bold text-[#F87171] mb-2">[info]</h2>
+            <h2 className="text-[13px] font-bold text-[#FBBF24] mb-2">[info]</h2>
             <p className="text-[#F1F5F9] md:text-justify">
               Real-time LEO tracking via CelesTrak TLEs &amp; Skyfield SGP4. Hardware telemetry
               waits honestly for live ESP32 prototype sensors.
@@ -1134,7 +1139,7 @@ export function AxonHeroSection() {
           </div>
 
           <div>
-            <h2 className="text-[13px] font-bold text-[#F87171] mb-2">[aims]</h2>
+            <h2 className="text-[13px] font-bold text-[#FBBF24] mb-2">[aims]</h2>
             <p className="text-[#F1F5F9] md:text-justify mb-2">
               An affordable ground-station reliability platform answering one question: why is my
               satellite link degrading right now?
@@ -1146,7 +1151,7 @@ export function AxonHeroSection() {
           </div>
 
           <div className="hidden sm:block">
-            <h2 className="text-[13px] font-bold text-[#F87171] mb-2">[exploring]</h2>
+            <h2 className="text-[13px] font-bold text-[#FBBF24] mb-2">[exploring]</h2>
             <ul className="list-inside text-[#F1F5F9] space-y-0.5">
               <li>• SGP4 orbit &amp; Doppler</li>
               <li>• ITU-R P.618 rain fade</li>
@@ -1156,14 +1161,14 @@ export function AxonHeroSection() {
           </div>
 
           <div>
-            <h2 className="text-[13px] font-bold text-[#F87171] mb-2">[connect]</h2>
+            <h2 className="text-[13px] font-bold text-[#FBBF24] mb-2">[connect]</h2>
             <a
               href="#mission-control-dashboard"
               onClick={(e) => {
                 e.preventDefault();
                 scrollToDashboard();
               }}
-              className="block underline my-1 text-[#F87171] hover:text-white transition-colors duration-200"
+              className="block underline my-1 text-[#FBBF24] hover:text-white transition-colors duration-200"
             >
               Console -&gt; Mission Control
             </a>
@@ -1171,7 +1176,7 @@ export function AxonHeroSection() {
               href="https://github.com/quantum-nil/SkyLink-Sentinal-NASA"
               target="_blank"
               rel="noreferrer"
-              className="block underline my-1 text-[#F87171] hover:text-white transition-colors duration-200"
+              className="block underline my-1 text-[#FBBF24] hover:text-white transition-colors duration-200"
             >
               Repo -&gt; SkyLink-Sentinal-NASA
             </a>
@@ -1182,10 +1187,10 @@ export function AxonHeroSection() {
         <button
           type="button"
           onClick={scrollToDashboard}
-          className="pointer-events-auto absolute bottom-4 right-6 inline-flex items-center gap-1.5 rounded-full border border-[#929DA7]/45 bg-[#17191C]/75 px-4 py-2 text-[11px] font-bold text-white backdrop-blur-md hover:bg-[#D41514] transition-colors"
+          className="pointer-events-auto absolute bottom-4 right-6 inline-flex items-center gap-1.5 rounded-full border border-[#B8860B]/45 bg-[#000370]/75 px-4 py-2 text-[11px] font-bold text-white backdrop-blur-md hover:bg-[#8F00FF] transition-colors"
         >
           <span>Mission Control</span>
-          <ChevronDown className="h-3.5 w-3.5 text-[#929DA7]" aria-hidden="true" />
+          <ChevronDown className="h-3.5 w-3.5 text-[#B8860B]" aria-hidden="true" />
         </button>
       </div>
     </section>

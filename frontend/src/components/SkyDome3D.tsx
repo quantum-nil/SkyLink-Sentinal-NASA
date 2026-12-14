@@ -66,7 +66,7 @@ export function SkyDome3D({
     const floor = new THREE.Mesh(
       new THREE.CircleGeometry(DOME_R, 64),
       new THREE.MeshBasicMaterial({
-        color: 0x080808,
+        color: 0x000000,
         transparent: true,
         opacity: 0.78,
         side: THREE.DoubleSide,
@@ -81,7 +81,7 @@ export function SkyDome3D({
     scene.add(
       new THREE.LineSegments(
         domeWire,
-        new THREE.LineBasicMaterial({ color: 0x17191c, transparent: true, opacity: 0.45 })
+        new THREE.LineBasicMaterial({ color: 0x000370, transparent: true, opacity: 0.45 })
       )
     );
 
@@ -94,10 +94,10 @@ export function SkyDome3D({
     scene.add(
       new THREE.Line(
         new THREE.BufferGeometry().setFromPoints(ringPts),
-        new THREE.LineBasicMaterial({ color: 0xd41514, transparent: true, opacity: 0.85 })
+        new THREE.LineBasicMaterial({ color: 0x8f00ff, transparent: true, opacity: 0.85 })
       )
     );
-    const axisMat = new THREE.LineBasicMaterial({ color: 0xd41514, transparent: true, opacity: 0.55 });
+    const axisMat = new THREE.LineBasicMaterial({ color: 0x8f00ff, transparent: true, opacity: 0.55 });
     scene.add(
       new THREE.Line(
         new THREE.BufferGeometry().setFromPoints([
@@ -177,7 +177,7 @@ export function SkyDome3D({
 
     // Satellite Marker & RF Beam
     const satPos = azElToVec3(azimuthDeg, visible ? elevationDeg : 0);
-    const satMat = new THREE.MeshBasicMaterial({ color: visible ? 0x929da7 : 0xf59e0b });
+    const satMat = new THREE.MeshBasicMaterial({ color: visible ? 0xb8860b : 0xf59e0b });
     const satMesh = new THREE.Mesh(new THREE.SphereGeometry(0.055, 16, 16), satMat);
     satMesh.position.copy(satPos);
     dyn.add(satMesh);
@@ -186,7 +186,7 @@ export function SkyDome3D({
       dyn.add(
         new THREE.Line(
           new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0.02, 0), satPos]),
-          new THREE.LineBasicMaterial({ color: 0x929da7, transparent: true, opacity: 0.9 })
+          new THREE.LineBasicMaterial({ color: 0xb8860b, transparent: true, opacity: 0.9 })
         )
       );
     }

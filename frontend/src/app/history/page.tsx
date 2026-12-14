@@ -84,7 +84,7 @@ export default function OperationsHistoryPage() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-white flex items-center gap-2.5">
-            <History className="h-6 w-6 text-[#929DA7]" aria-hidden="true" />
+            <History className="h-6 w-6 text-[#B8860B]" aria-hidden="true" />
             Operations History
           </h1>
           <p className="text-sm text-slate-400">
@@ -103,7 +103,7 @@ export default function OperationsHistoryPage() {
           </button>
           <a
             href={api.getExportCsvUrl(eventType, severity)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#D41514] px-4 py-2 text-xs font-semibold text-white hover:bg-[#929DA7]"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#8F00FF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#B8860B]"
           >
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
             Download CSV
@@ -123,7 +123,7 @@ export default function OperationsHistoryPage() {
         </div>
         <div className="rounded-xl liquid-glass p-4">
           <div className="text-xs text-slate-400">Weather Analyses</div>
-          <div className="mt-1 text-2xl font-bold font-mono text-[#929DA7]">{counts.weather}</div>
+          <div className="mt-1 text-2xl font-bold font-mono text-[#B8860B]">{counts.weather}</div>
         </div>
         <div className="rounded-xl liquid-glass p-4">
           <div className="text-xs text-slate-400">Motor Commands</div>
@@ -149,7 +149,7 @@ export default function OperationsHistoryPage() {
                   onClick={() => setChartMode(m)}
                   className={`rounded-full px-2.5 py-0.5 font-semibold transition-colors ${
                     chartMode === m
-                      ? "bg-[#D41514] text-white"
+                      ? "bg-[#8F00FF] text-white"
                       : "text-slate-300 hover:text-white"
                   }`}
                 >
@@ -177,13 +177,13 @@ export default function OperationsHistoryPage() {
           <div className="h-56 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={eventsOverTime}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#17191C" />
+                <CartesianGrid strokeDasharray="3 3" stroke="#000370" />
                 <XAxis dataKey="time" stroke="#94a3b8" fontSize={11} />
                 <YAxis stroke="#94a3b8" fontSize={11} allowDecimals={false} />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: "#080808",
-                    borderColor: "#D41514",
+                    backgroundColor: "#000000",
+                    borderColor: "#8F00FF",
                     color: "#f8fafc",
                   }}
                 />
@@ -192,8 +192,8 @@ export default function OperationsHistoryPage() {
                   type="monotone"
                   dataKey="total"
                   name="Total Events"
-                  stroke="#929DA7"
-                  fill="#D41514"
+                  stroke="#B8860B"
+                  fill="#8F00FF"
                   fillOpacity={0.28}
                   strokeWidth={2}
                 />
@@ -275,7 +275,7 @@ export default function OperationsHistoryPage() {
               <tbody className="divide-y divide-slate-800/70">
                 {events.map((ev) => (
                   <tr key={ev.event_id} className="hover:bg-slate-800/30">
-                    <td className="py-2.5 pr-4 font-mono text-xs text-[#929DA7]">{ev.event_id}</td>
+                    <td className="py-2.5 pr-4 font-mono text-xs text-[#B8860B]">{ev.event_id}</td>
                     <td className="py-2.5 pr-4 font-mono text-xs text-slate-300">
                       {ev.timestamp.slice(0, 19)}Z
                     </td>

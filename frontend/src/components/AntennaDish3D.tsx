@@ -270,14 +270,14 @@ export function AntennaDish3D({
     const timeUniform = { value: 0 };
 
     // Holographic Emitter Base Rings & Compass Grid
-    const grid = new THREE.GridHelper(2.5, 14, 0xd41514, 0x17191c);
+    const grid = new THREE.GridHelper(2.5, 14, 0x8f00ff, 0x000370);
     (grid.material as THREE.Material).transparent = true;
     (grid.material as THREE.Material).opacity = 0.45;
     scene.add(grid);
 
     const outerRingGeom = new THREE.RingGeometry(0.95, 0.97, 64);
     const ringMat = new THREE.MeshBasicMaterial({
-      color: 0x929da7,
+      color: 0xb8860b,
       transparent: true,
       opacity: 0.45,
       blending: THREE.AdditiveBlending,
@@ -297,14 +297,14 @@ export function AntennaDish3D({
 
     // Holographic Projection Pedestal Base
     const pedGeom = new THREE.CylinderGeometry(0.24, 0.3, 0.18, 24);
-    const pedMat = createHoloMaterial(0xd41514, 0.7, timeUniform);
+    const pedMat = createHoloMaterial(0x8f00ff, 0.7, timeUniform);
     const ped = new THREE.Mesh(pedGeom, pedMat);
     ped.position.y = 0.09;
     scene.add(ped);
     const pedEdges = new THREE.LineSegments(
       new THREE.EdgesGeometry(pedGeom),
       new THREE.LineBasicMaterial({
-        color: 0x929da7,
+        color: 0xb8860b,
         transparent: true,
         opacity: 0.7,
         blending: THREE.AdditiveBlending,
@@ -314,7 +314,7 @@ export function AntennaDish3D({
     scene.add(pedEdges);
 
     // Commanded Hologram Dish (Sage Mint / Emerald)
-    const cmd = buildHologramDishAssembly(0x929da7, 0.95, timeUniform, true);
+    const cmd = buildHologramDishAssembly(0xb8860b, 0.95, timeUniform, true);
     cmd.azPivot.position.y = 0.18;
     scene.add(cmd.azPivot);
 
@@ -387,8 +387,8 @@ export function AntennaDish3D({
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs mb-1 px-1">
         <span className="font-semibold text-white">3D Hologram Pan-Tilt Antenna</span>
         <div className="flex items-center gap-3 text-[11px]">
-          <span className="inline-flex items-center gap-1 text-[#929DA7]">
-            <span className="h-2 w-2 rounded-full bg-[#929DA7] animate-pulse" />
+          <span className="inline-flex items-center gap-1 text-[#B8860B]">
+            <span className="h-2 w-2 rounded-full bg-[#B8860B] animate-pulse" />
             Cmd: {commandedAz !== null ? `${commandedAz.toFixed(1)}°` : "--"} /{" "}
             {commandedEl !== null ? `${commandedEl.toFixed(1)}°` : "--"}
           </span>
