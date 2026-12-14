@@ -170,32 +170,35 @@ SkyLink Sentinel is intentionally architected as a **launch pad for innovation**
 ```text
 CelesTrak GP API (Real TLEs) ──┐
 Open-Meteo API (Live Weather) ─┼─> FastAPI Backend (Python 3.12)
-ESP32 Controller (Wi-Fi HTTP) ─┘     ├── satellite.py   (Skyfield + SGP4)
-                                      ├── weather.py     (ITU-R P.618-13 / P.838-3)
-                                      ├── diagnosis.py   (Deterministic Rule Engine)
+ESP32 Controller (Wi-Fi HTTP) ─┘     ├── satellite.py   (Skyfield + SGP4 + Doppler + FSPL)
+                                      ├── weather.py     (ITU-R P.618-13 / P.838-3 + Radar)
+                                      ├── diagnosis.py   (Rule Engine + Isolation Forest AI)
                                       └── database.py    (SQLite Audit & Telemetry Store)
                                                 │
                                                 ▼ REST JSON / CSV
-                                    Next.js 16 Dashboard (5 Pages)
+                                    Next.js 16 Dashboard + Three.js 3D/WebGL
                                     Liquid Glass UI · Sansation Typography
 ```
 
 | Layer | Technology |
 | :--- | :--- |
-| **Frontend** | Next.js 16 (App Router, TypeScript), Tailwind CSS, Recharts, Lucide React |
-| **Design System** | Liquid Glassmorphism (`#092328`, `#12544F`, `#2A835F`, `#8BBB92`), Sansation Font, Floating Bottom Dock |
-| **Backend** | FastAPI, Python 3.12, SQLAlchemy, SQLite |
-| **Astrodynamics** | Skyfield + SGP4 with cached CelesTrak TLEs |
-| **Propagation Model** | ITU-R P.838-3 & ITU-R P.618-13 (with ITU-R P.839-4 rain height) + Open-Meteo |
+| **Frontend** | Next.js 16 (App Router, TypeScript), Tailwind CSS, Three.js / WebGL, Recharts, Lucide React |
+| **Design System** | Transparent Liquid Glassmorphism (`#000000` → `#000370` → `#8F00FF` → `#B8860B` → `#FFFFFF` left-to-right gradient), Sansation Font, Floating Bottom Dock |
+| **WebGL & 3D Twin** | Full-bleed GPU particle & fluid hero with 9 custom `.mp4` showcase loops, 3D Orbital Globe, 3D Hologram Pan-Tilt Antenna, 3D Sky Dome, 3D Telemetry Ribbon, 3D Weather Surface, and 3D Anomaly Landscape (with 2D/3D toggles) |
+| **Backend** | FastAPI, Python 3.12, SQLAlchemy, SQLite, scikit-learn (Isolation Forest), API-key control gate & autonomous tracking loop |
+| **Astrodynamics** | Skyfield + SGP4 with cached CelesTrak TLEs, Doppler shift, and Free-Space Path Loss (FSPL) |
+| **Propagation Model** | ITU-R P.838-3 & ITU-R P.618-13 (with ITU-R P.839-4 rain height) + Open-Meteo & live precipitation radar |
 | **Hardware Firmware** | ESP32 DevKit (`firmware/skylink_esp32.ino`), `ESP32Servo`, dual limit switches |
-| **Testing** | Pytest (14/14 unit & live integration tests passing) |
+| **Testing** | Pytest (unit & live integration tests) |
 
-### Five Implemented Dashboard Pages
-1. **Mission Control (`/`)** — Satellite selector, live Az/El/Range/Altitude/Velocity, visibility badge, SVG sky polar plot, pass trajectory arc, tracking controls, live charts, and 24h upcoming passes.
-2. **Weather Intelligence (`/weather`)** — Rainfall rate presets, live Open-Meteo fetch, frequency/elevation/link-margin/polarization controls, ITU-R P.618 attenuation & risk badge, sensitivity curve.
-3. **Hardware Monitoring (`/hardware`)** — Commanded vs. measured position, servo health, limit switches, honest ESP32 disconnection state (*waiting for sensors*), manual jog sliders, calibration offsets, and Emergency Stop.
-4. **Fault Intelligence (`/faults`)** — Root-cause diagnosis, severity, explanation, recommended action, evaluated inputs transparency grid, acknowledgement, and clearly labeled `TEST_INJECTION` verification buttons for all 4 scenarios.
-5. **Operations History (`/history`)** — Filterable audit log of every pass, weather analysis, motor command, fault, and recovery action with `REAL` vs. `SIMULATED` badges and **downloadable CSV reports**.
+### Implemented Dashboard Pages & Views
+1. **Mission Control (`/`)** — Full-bleed WebGL GPU particle & fluid hero with 9 custom `.mp4` tech cards and transparent glass status bar, plus satellite selector, live Az/El/Range/Altitude/Velocity/Doppler/FSPL, 3D Orbital Globe, 2D/3D Sky Dome, 2D/3D Hologram Pan-Tilt Antenna, tracking controls, live charts, and 24h upcoming passes.
+2. **Pass Planner (`/passes`)** — Multi-day orbital pass schedule, elevation profiles, and pass-timeline inspection.
+3. **Weather Intelligence (`/weather`)** — Rainfall rate presets, live Open-Meteo fetch, live precipitation radar overlay, frequency/elevation/link-margin/polarization controls, ITU-R P.618 attenuation & risk badge, and 2D/3D attenuation sensitivity surface.
+4. **Hardware Monitoring (`/hardware`)** — Commanded vs. measured position, 2D servo gauges & 3D Hologram Antenna digital twin, limit switches, honest ESP32 disconnection state (*waiting for sensors*), manual jog sliders, calibration offsets, and Emergency Stop.
+5. **Fault Intelligence (`/faults`)** — Deterministic root-cause diagnosis + Isolation Forest anomaly scoring, 2D/3D anomaly landscape, severity, explanation, recommended action, evaluated inputs transparency grid, acknowledgement, and `TEST_INJECTION` verification buttons for all 4 scenarios.
+6. **Operations History (`/history`) & Reports (`/reports`)** — Filterable audit log of every pass, weather analysis, motor command, fault, and recovery action with `REAL` vs. `SIMULATED` badges, summary analytics, and **downloadable CSV reports**.
+7. **Station Settings (`/settings`), Help (`/help`) & Operator Login (`/login`)** — Station coordinates, ESP32 IP, control API-key configuration, scientific documentation, and Operator / Exhibition Demo mode switching.
 
 ---
 
