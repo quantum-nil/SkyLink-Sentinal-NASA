@@ -1,8 +1,10 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import * as THREE from "three";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, HelpCircle, MapPin, Settings, UserCheck } from "lucide-react";
+import { api, StationConfig } from "@/lib/api";
 
 const TAGS = [
   "All",
@@ -448,6 +450,49 @@ export function AxonHeroSection() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [activeTag, setActiveTag] = useState<string>("All");
+  const [config, setConfig] = useState<StationConfig | null>(null);
+  const [hwConnected, setHwConnected] = useState<boolean>(false);
+  const [backendOnline, setBackendOnline] = useState<boolean>(true);
+  const [trackingLive, setTrackingLive] = useState<{ active: boolean; noradId: number }>({
+    active: false,
+    noradId: 25544,
+  });
+  const [sessionMode, setSessionMode] = useState<{ mode: string; username: string } | null>(null);
+
+  useEffect(() => {
+    const readSession = () => {
+      try {
+        const raw = window.localStorage.getItem("skylink_session");
+        setSessionMode(raw ? JSON.parse(raw) : null);
+      } catch {
+        setSessionMode(null);
+      }
+    };
+    readSession();
+    window.addEventListener("skylink-session-change", readSession);
+    return () => window.removeEventListener("skylink-session-change", readSession);
+  }, []);
+
+  useEffect(() => {
+    const refreshStatus = async () => {
+      try {
+        const [cfg, ant, trk] = await Promise.all([
+          api.getConfig(),
+          api.getAntennaStatus(),
+          api.getTrackingState(),
+        ]);
+        setConfig(cfg);
+        setHwConnected(ant.connected);
+        setTrackingLive({ active: trk.tracking_active, noradId: trk.active_norad_id });
+        setBackendOnline(true);
+      } catch {
+        setBackendOnline(false);
+      }
+    };
+    refreshStatus();
+    const id = setInterval(refreshStatus, 10000);
+    return () => clearInterval(id);
+  }, []);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -908,7 +953,7 @@ export function AxonHeroSection() {
     <section
       ref={containerRef}
       aria-label="SkyLink Sentinel Interactive Orbital Hero"
-      className="relative w-full h-[calc(100vh-5.5rem)] min-h-[640px] overflow-hidden rounded-2xl border border-[#8BBB92]/20 bg-[#092328] mb-8 shadow-2xl"
+      className="relative w-full h-screen min-h-[680px] overflow-hidden bg-[#092328]"
       style={{
         fontFamily: '"SF Mono", "Menlo", "Consolas", "Liberation Mono", monospace',
         fontSize: "13px",
@@ -926,12 +971,9 @@ export function AxonHeroSection() {
 
       {/* Layer 2: Thin Monospace UI Overlay */}
       <div className="pointer-events-none absolute inset-0 z-10">
-        {/* Brand (Top-Left) */}
-        <div
-          className="absolute top-6 left-6 flex items-center gap-3.5"
-          style={{ mixBlendMode: "plus-lighter" }}
-        >
-          <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true">
+        {/* Brand (Top-Left Solid Glass Panel) */}
+        <div className="pointer-events-auto absolute top-5 left-6 flex items-center gap-3.5 rounded-xl border border-[#8BBB92]/20 bg-[#092328]/75 px-3.5 py-2 backdrop-blur-sm shadow-[0_8px_32px_rgba(0,0,0,0.45)]">
+          <svg width="36" height="36" viewBox="0 0 40 40" aria-hidden="true">
             <circle
               cx="20"
               cy="20"
@@ -946,14 +988,91 @@ export function AxonHeroSection() {
             />
           </svg>
           <div>
-            <div className="text-[20px] font-bold text-white leading-none">SKYLINK</div>
-            <div className="mt-0.5 text-[11px] text-[#8BBB92]/85">Sentinel · Ground Station</div>
+            <div className="text-[18px] font-bold text-white leading-none">
+              SKYLINK SENTINEL
+            </div>
+            <div className="mt-1 text-[11px] text-[#8BBB92]/90">
+              GROUND STATION RELIABILITY
+            </div>
           </div>
         </div>
 
-        {/* Counter (Top-Right) */}
-        <div className="absolute top-6 right-6 flex h-[44px] w-[44px] items-center justify-center rounded-full border border-[#8BBB92]/30 bg-[#092328]/85 text-[14px] text-white backdrop-blur-md">
-          10
+        {/* Top-Right Solid Glass Panel: Status Pills + Settings/Help/Operator + Counter ("10") */}
+        <div className="pointer-events-auto absolute top-5 right-6 flex items-center justify-end gap-2 flex-wrap max-w-[calc(100%-340px)] rounded-xl border border-[#8BBB92]/20 bg-[#092328]/75 px-3 py-1.5 backdrop-blur-sm shadow-[0_8px_32px_rgba(0,0,0,0.45)]">
+          {trackingLive.active && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#2A835F]/40 px-2.5 py-1 text-[11px] font-semibold text-[#c8e3cc] ring-1 ring-[#8BBB92]/50 backdrop-blur-md">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#8BBB92] animate-pulse" />
+              TRACKING #{trackingLive.noradId}
+            </span>
+          )}
+          <span
+            className={`hidden md:inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 backdrop-blur-md ${
+              backendOnline
+                ? "bg-emerald-500/20 text-emerald-200 ring-emerald-400/30"
+                : "bg-rose-500/20 text-rose-200 ring-rose-400/30"
+            }`}
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                backendOnline ? "bg-emerald-400" : "bg-rose-400"
+              }`}
+            />
+            {backendOnline ? "API ONLINE" : "API OFFLINE"}
+          </span>
+
+          <span
+            className={`hidden lg:inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 backdrop-blur-md ${
+              hwConnected
+                ? "bg-emerald-500/20 text-emerald-200 ring-emerald-400/30"
+                : "bg-amber-500/20 text-amber-200 ring-amber-400/30"
+            }`}
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                hwConnected ? "bg-emerald-400" : "bg-amber-400"
+              }`}
+            />
+            {hwConnected ? "ESP32 LIVE" : "ESP32 WAITING"}
+          </span>
+
+          {config && (
+            <span className="hidden xl:inline-flex items-center gap-1 rounded-full border border-white/12 bg-white/6 px-2.5 py-1 text-[11px] text-slate-300 backdrop-blur-md">
+              <MapPin className="h-3 w-3 text-[#8BBB92]" aria-hidden="true" />
+              {config.latitude.toFixed(2)}°, {config.longitude.toFixed(2)}°
+            </span>
+          )}
+
+          <Link
+            href="/settings"
+            className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/12 px-3 py-1.5 text-[11px] font-medium text-white backdrop-blur-md hover:bg-white/20 transition-colors"
+          >
+            <Settings className="h-3.5 w-3.5 text-[#8BBB92]" aria-hidden="true" />
+            <span className="hidden sm:inline">Settings</span>
+          </Link>
+
+          <Link
+            href="/help"
+            className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/8 px-3 py-1.5 text-[11px] font-medium text-slate-200 backdrop-blur-md hover:bg-white/15"
+            title="Help & Scientific Documentation"
+          >
+            <HelpCircle className="h-3.5 w-3.5 text-[#8BBB92]" aria-hidden="true" />
+            <span className="hidden lg:inline">Help</span>
+          </Link>
+
+          <Link
+            href="/login"
+            className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/8 px-3 py-1.5 text-[11px] font-medium text-slate-200 backdrop-blur-md hover:bg-white/15"
+            title="Switch Operator / Demo Mode"
+          >
+            <UserCheck className="h-3.5 w-3.5 text-[#8BBB92]" aria-hidden="true" />
+            <span className="hidden md:inline">
+              {sessionMode ? sessionMode.username : "Login / Demo"}
+            </span>
+          </Link>
+
+          <div className="flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full border border-[#8BBB92]/30 bg-[#092328]/85 text-[14px] text-white backdrop-blur-md">
+            10
+          </div>
         </div>
 
         {/* Tag Chips (Hidden < 760px) */}
@@ -1009,33 +1128,30 @@ export function AxonHeroSection() {
         </div>
 
         {/* Right Text Column */}
-        <div
-          className="pointer-events-auto absolute left-6 right-6 bottom-16 md:left-auto md:bottom-auto md:top-1/2 md:-translate-y-1/2 md:right-6 lg:right-[90px] md:w-[320px] lg:w-[380px] space-y-5 md:space-y-[2em]"
-          style={{ mixBlendMode: "plus-lighter" }}
-        >
+        <div className="pointer-events-auto absolute left-6 right-6 bottom-16 md:left-auto md:bottom-auto md:top-1/2 md:-translate-y-1/2 md:right-6 lg:right-[72px] md:w-[340px] lg:w-[400px] space-y-5 md:space-y-[1.75em] rounded-xl border border-[#8BBB92]/20 bg-[#092328]/75 p-5 backdrop-blur-sm shadow-[0_8px_32px_rgba(0,0,0,0.45)]">
           <div>
-            <h2 className="text-[13px] font-bold text-[#8BBB92] mb-2">[info]</h2>
-            <p className="text-[#e2e8f0] md:text-justify">
+            <h2 className="text-[13px] font-bold text-[#F4D58D] mb-2">[info]</h2>
+            <p className="text-[#F1F5F9] md:text-justify">
               Real-time LEO tracking via CelesTrak TLEs &amp; Skyfield SGP4. Hardware telemetry
               waits honestly for live ESP32 prototype sensors.
             </p>
           </div>
 
           <div>
-            <h2 className="text-[13px] font-bold text-[#8BBB92] mb-2">[aims]</h2>
-            <p className="text-[#e2e8f0] md:text-justify mb-2">
+            <h2 className="text-[13px] font-bold text-[#F4D58D] mb-2">[aims]</h2>
+            <p className="text-[#F1F5F9] md:text-justify mb-2">
               An affordable ground-station reliability platform answering one question: why is my
               satellite link degrading right now?
             </p>
-            <p className="text-[#e2e8f0] md:text-justify">
+            <p className="text-[#F1F5F9] md:text-justify">
               It unites orbit prediction, ITU-R P.618 weather modeling, and closed-loop fault
               diagnosis inside a unified digital twin.
             </p>
           </div>
 
           <div className="hidden sm:block">
-            <h2 className="text-[13px] font-bold text-[#8BBB92] mb-2">[exploring]</h2>
-            <ul className="list-inside text-[#e2e8f0] space-y-0.5">
+            <h2 className="text-[13px] font-bold text-[#F4D58D] mb-2">[exploring]</h2>
+            <ul className="list-inside text-[#F1F5F9] space-y-0.5">
               <li>• SGP4 orbit &amp; Doppler</li>
               <li>• ITU-R P.618 rain fade</li>
               <li>• ESP32 servo telemetry</li>
@@ -1044,14 +1160,14 @@ export function AxonHeroSection() {
           </div>
 
           <div>
-            <h2 className="text-[13px] font-bold text-[#8BBB92] mb-2">[connect]</h2>
+            <h2 className="text-[13px] font-bold text-[#F4D58D] mb-2">[connect]</h2>
             <a
               href="#mission-control-dashboard"
               onClick={(e) => {
                 e.preventDefault();
                 scrollToDashboard();
               }}
-              className="block underline my-1 text-white hover:opacity-70 transition-opacity duration-300"
+              className="block underline my-1 text-[#F4D58D] hover:text-white transition-colors duration-200"
             >
               Console -&gt; Mission Control
             </a>
@@ -1059,7 +1175,7 @@ export function AxonHeroSection() {
               href="https://github.com/quantum-nil/SkyLink-Sentinal-NASA"
               target="_blank"
               rel="noreferrer"
-              className="block underline my-1 text-white hover:opacity-70 transition-opacity duration-300"
+              className="block underline my-1 text-[#F4D58D] hover:text-white transition-colors duration-200"
             >
               Repo -&gt; SkyLink-Sentinal-NASA
             </a>

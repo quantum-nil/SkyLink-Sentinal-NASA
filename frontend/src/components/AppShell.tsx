@@ -145,8 +145,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         aria-hidden="true"
       />
 
-      {/* Top Glass Header */}
-      <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b liquid-glass-chrome px-4 md:px-6">
+      {/* Top Glass Header (hidden on "/" where the full-bleed WebGL hero embeds these controls) */}
+      {pathname !== "/" && (
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b liquid-glass-chrome px-4 md:px-6">
         <Link href="/" className="flex items-center gap-3 shrink-0">
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#2A835F]/35 text-[#8BBB92] ring-1 ring-[#8BBB92]/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.3)]">
             <Radio className="h-5 w-5" aria-hidden="true" />
@@ -234,7 +235,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </span>
           </Link>
         </div>
-      </header>
+        </header>
+      )}
 
       {/* Demo / Exhibition Mode Banner */}
       {sessionMode?.mode === "demo" && (
@@ -249,8 +251,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
-      {/* Main Content (extra bottom padding so content clears the floating dock) */}
-      <main className="relative z-10 mx-auto w-full max-w-[1440px] flex-1 p-4 pb-28 md:p-6 md:pb-32">
+      {/* Main Content (full-bleed on "/" so WebGL hero embeds as the site page) */}
+      <main
+        className={
+          pathname === "/"
+            ? "relative z-10 w-full flex-1 pb-28 md:pb-32"
+            : "relative z-10 mx-auto w-full max-w-[1440px] flex-1 p-4 pb-28 md:p-6 md:pb-32"
+        }
+      >
         {children}
       </main>
 

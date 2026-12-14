@@ -321,11 +321,12 @@ export default function MissionControlPage() {
       : groundTrack;
 
   return (
-    <div className="space-y-6">
-      {/* Full-Screen GPU Particle & Fluid Hero (First Page Only) */}
+    <div>
+      {/* Full-Bleed GPU Particle & Fluid WebGL Page Hero */}
       <AxonHeroSection />
 
-      {/* Header + Satellite Selector */}
+      <div className="mx-auto w-full max-w-[1440px] px-4 pt-6 md:px-6 space-y-6">
+        {/* Header + Satellite Selector */}
       <div
         id="mission-control-dashboard"
         className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between scroll-mt-20"
@@ -982,6 +983,7 @@ export default function MissionControlPage() {
           </div>
         )}
       </section>
+      </div>
     </div>
   );
 }
