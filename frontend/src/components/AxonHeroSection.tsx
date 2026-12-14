@@ -19,28 +19,58 @@ const TAGS = [
 
 const CARDS = [
   {
-    video: "https://pub-86dc5b5484314368ac5436a674b0d919.r2.dev/aaaf/oraciteslArea.mp4",
+    video: "/videos/sgp4.mp4",
     left: "Orbit Engine\nSGP4",
-    right: "CelesTrak TLE\nPass Prediction",
-    tags: ["SGP4", "CelesTrak", "Doppler", "FSPL", "3D Globe"],
+    right: "Keplerian Propagator\nReal-Time Ephemeris",
+    tags: ["SGP4"],
   },
   {
-    video: "https://pub-86dc5b5484314368ac5436a674b0d919.r2.dev/aaaf/facet-glass-hero.mp4",
+    video: "/videos/itu-p618.mp4",
     left: "Weather Fade\nITU-R P.618",
-    right: "Rain Attenuation\nLive Radar",
-    tags: ["ITU-R P.618", "Radar"],
+    right: "Rain Attenuation\nSlant-Path Loss",
+    tags: ["ITU-R P.618"],
   },
   {
-    video: "https://pub-86dc5b5484314368ac5436a674b0d919.r2.dev/aaaf/stellarmind-hero.mp4",
+    video: "/videos/esp32.mp4",
     left: "Two-Axis Rig\nESP32",
-    right: "Servo Tracking\nDigital Twin",
-    tags: ["ESP32", "3D Globe"],
+    right: "Pan-Tilt Servos\nPWM Telemetry",
+    tags: ["ESP32"],
   },
   {
-    video: "https://pub-86dc5b5484314368ac5436a674b0d919.r2.dev/aaaf/thedropthroughArea.mp4",
-    left: "Fault Engine\nDiagnostics",
-    right: "Pointing vs Rain\nRoot Cause",
-    tags: ["Fault AI", "ESP32"],
+    video: "/videos/fault-ai.mp4",
+    left: "Fault AI\nDiagnostics",
+    right: "Pointing vs Rain\nAnomaly Detection",
+    tags: ["Fault AI"],
+  },
+  {
+    video: "/videos/doppler.mp4",
+    left: "Doppler\nShift",
+    right: "Carrier Offset\nRange-Rate Curve",
+    tags: ["Doppler"],
+  },
+  {
+    video: "/videos/fspl.mp4",
+    left: "FSPL\nLink Budget",
+    right: "Free-Space Loss\nRF Propagation",
+    tags: ["FSPL"],
+  },
+  {
+    video: "/videos/celestrak.mp4",
+    left: "CelesTrak\nTLE Feed",
+    right: "NORAD Elements\nEpoch Freshness",
+    tags: ["CelesTrak"],
+  },
+  {
+    video: "/videos/radar.mp4",
+    left: "Radar\nPrecipitation",
+    right: "Live Rain Cells\nStorm Tracking",
+    tags: ["Radar"],
+  },
+  {
+    video: "/videos/3d-globe.mp4",
+    left: "3D Globe\nDigital Twin",
+    right: "Orbital Footprint\nGround Track",
+    tags: ["3D Globe"],
   },
 ];
 
