@@ -310,18 +310,20 @@ void main() {
   float sdf = sdfShape(pos);
 
   vec3 nPos = length(pos) > 1e-5 ? normalize(pos) : vec3(0.0, 1.0, 0.0);
-  pos += cross(nPos, grad) * 0.0005;
-  pos += -grad * sdf * 0.5;
-  pos += (origin - pos) * 0.0002 * uHZ;
+  pos += cross(nPos, grad) * 0.00035;
+  pos += -grad * sdf * 0.62;
+  pos += (origin - pos) * 0.00045 * uHZ;
 
-  // Fluid cursor push
+  // Smooth, shape-preserving fluid cursor distortion
   vec4 clip = uProjView * uModel * vec4(pos, 1.0);
   vec2 screenUV = (clip.xy / max(clip.w, 0.0001)) * 0.5 + 0.5;
   if (screenUV.x >= 0.0 && screenUV.x <= 1.0 && screenUV.y >= 0.0 && screenUV.y <= 1.0) {
     vec2 fVel = texture2D(uFluidVelocity, screenUV).xy;
     float fDens = texture2D(uFluidDensity, screenUV).r;
     vec3 flow = uNormalMatrix * vec3(fVel, 0.0);
-    pos += flow * 0.0001 * uHZ * 0.4 * fDens;
+    float flowLen = length(flow);
+    if (flowLen > 1.5) flow = (flow / flowLen) * 1.5;
+    pos += flow * 0.0001 * uHZ * 0.14 * fDens;
   }
 
   gl_FragColor = vec4(pos, 1.0);
@@ -556,7 +558,7 @@ export function AxonHeroSection() {
         uVelocity: { value: null },
         uCurl: { value: curlFBO.texture },
         uTexelSize: { value: new THREE.Vector2(1 / simRes, 1 / simRes) },
-        uCurlStrength: { value: 30.0 },
+        uCurlStrength: { value: 12.0 },
         uDt: { value: 1 / 60 },
       },
     });
@@ -721,20 +723,20 @@ export function AxonHeroSection() {
       const elapsed = (now - startTime) / 1000;
       const hz = dt * 60;
 
-      // 1. Gaze Camera
+      // 1. Gaze Camera (smooth drift)
       camTarget.set(
-        baseCamPos.x + mouseNormX * -1,
-        baseCamPos.y + mouseNormY * 2,
+        baseCamPos.x + mouseNormX * -0.8,
+        baseCamPos.y + mouseNormY * 1.4,
         baseCamPos.z
       );
-      camera.position.lerp(camTarget, 0.05);
+      camera.position.lerp(camTarget, 0.035);
       camera.lookAt(0, 0, 0);
       camera.updateMatrixWorld();
       group.updateMatrixWorld();
 
-      // 2. Fluid Splat from cursor delta
-      const dx = curPxX - prevPxX;
-      const dy = curPxY - prevPxY;
+      // 2. Fluid Splat from cursor delta (gentle, capped impulse)
+      const dx = Math.max(-18, Math.min(18, curPxX - prevPxX));
+      const dy = Math.max(-18, Math.min(18, curPxY - prevPxY));
       const len = Math.hypot(dx, dy);
       const cw = Math.max(1, container.clientWidth);
       const ch = Math.max(1, container.clientHeight);
@@ -743,8 +745,8 @@ export function AxonHeroSection() {
       if (len > 0.01) {
         const startX = now - lastSplatTime > 50 ? curPxX : prevPxX;
         const startY = now - lastSplatTime > 50 ? curPxY : prevPxY;
-        const rad = clampMap(len, 0, 5, 0, 60) * 0.6 * (isMobile ? 0.8 : 1.0);
-        const mult = clampMap(len, 0, 15, 0, 10);
+        const rad = clampMap(len, 0, 12, 6, 36) * 0.5 * (isMobile ? 0.8 : 1.0);
+        const mult = clampMap(len, 0, 20, 0, 2.2);
 
         splatMat.uniforms.uAspect.value = aspect;
         splatMat.uniforms.uPointA.value.set(startX / cw, 1 - startY / ch);
@@ -758,7 +760,7 @@ export function AxonHeroSection() {
         [velA, velB] = [velB, velA];
 
         splatMat.uniforms.uTarget.value = densA.texture;
-        splatMat.uniforms.uColor.value.set(1, 1, 1);
+        splatMat.uniforms.uColor.value.set(0.65, 0.65, 0.65);
         renderPass(splatMat, densB);
         [densA, densB] = [densB, densA];
 
@@ -796,14 +798,14 @@ export function AxonHeroSection() {
       advectMat.uniforms.uVelocity.value = velA.texture;
       advectMat.uniforms.uSource.value = velA.texture;
       advectMat.uniforms.uTexelSize.value.set(1 / simRes, 1 / simRes);
-      advectMat.uniforms.uDissipation.value = 0.98;
+      advectMat.uniforms.uDissipation.value = 0.96;
       renderPass(advectMat, velB);
       [velA, velB] = [velB, velA];
 
       advectMat.uniforms.uVelocity.value = velA.texture;
       advectMat.uniforms.uSource.value = densA.texture;
       advectMat.uniforms.uTexelSize.value.set(1 / dyeRes, 1 / dyeRes);
-      advectMat.uniforms.uDissipation.value = 0.97;
+      advectMat.uniforms.uDissipation.value = 0.95;
       renderPass(advectMat, densB);
       [densA, densB] = [densB, densA];
 
