@@ -55,7 +55,7 @@ export function AnomalyLandscape3D({
     dir.position.set(3, 6, 4);
     scene.add(dir);
 
-    const grid = new THREE.GridHelper(2.6, 12, 0x2a835f, 0x12544f);
+    const grid = new THREE.GridHelper(2.6, 12, 0xd41514, 0x17191c);
     scene.add(grid);
 
     const g = new THREE.Group();
@@ -103,7 +103,7 @@ export function AnomalyLandscape3D({
     slice.forEach((item, idx) => {
       const x = -span / 2 + step * (idx + 0.5);
       const h1 = Math.max(0.05, (item.value / peak) * 1.2);
-      const color = item.isAnomaly ? 0xef4444 : 0x8bbb92;
+      const color = item.isAnomaly ? 0xef4444 : 0x929da7;
 
       const bar = new THREE.Mesh(
         new THREE.BoxGeometry(barW, h1, barW),
@@ -131,7 +131,7 @@ export function AnomalyLandscape3D({
         className="w-full h-full cursor-grab active:cursor-grabbing"
         aria-label="Interactive 3D Anomaly and Operations Landscape"
       />
-      <div className="pointer-events-none absolute bottom-1 left-2 right-2 flex items-center justify-between text-[10px] text-slate-300 bg-[#092328]/70 rounded px-2 py-1">
+      <div className="pointer-events-none absolute bottom-1 left-2 right-2 flex items-center justify-between text-[10px] text-slate-300 bg-[#080808]/70 rounded px-2 py-1">
         <span>{legendText}</span>
         <span>Drag to rotate • Scroll to zoom</span>
       </div>

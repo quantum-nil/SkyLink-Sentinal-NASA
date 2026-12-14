@@ -93,7 +93,7 @@ export default function PassPlannerPage() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-white flex items-center gap-2.5">
-            <CalendarClock className="h-6 w-6 text-[#8BBB92]" aria-hidden="true" />
+            <CalendarClock className="h-6 w-6 text-[#929DA7]" aria-hidden="true" />
             Satellite Pass Planner
           </h1>
           <p className="text-sm text-slate-400">
@@ -104,7 +104,7 @@ export default function PassPlannerPage() {
         <button
           type="button"
           onClick={() => loadPasses(noradId, hours, minEl, true)}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[#8BBB92]/40 bg-[#12544F]/40 px-4 py-2 text-xs font-semibold text-[#8BBB92] hover:bg-[#2A835F]/35"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[#929DA7]/40 bg-[#17191C]/40 px-4 py-2 text-xs font-semibold text-[#929DA7] hover:bg-[#D41514]/35"
         >
           <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
           Refresh TLE &amp; Passes
@@ -141,7 +141,7 @@ export default function PassPlannerPage() {
                 onClick={() => setHours(h)}
                 className={`rounded-lg px-3 py-2 text-xs font-semibold border transition-colors ${
                   hours === h
-                    ? "border-[#8BBB92] bg-[#2A835F]/40 text-white"
+                    ? "border-[#929DA7] bg-[#D41514]/40 text-white"
                     : "border-white/15 bg-white/5 text-slate-300 hover:bg-white/10"
                 }`}
               >
@@ -175,7 +175,7 @@ export default function PassPlannerPage() {
       )}
 
       {statusMsg && (
-        <div className="rounded-lg border border-[#8BBB92]/30 bg-[#12544F]/40 px-4 py-2.5 text-xs text-[#c8e3cc]">
+        <div className="rounded-lg border border-[#929DA7]/30 bg-[#17191C]/40 px-4 py-2.5 text-xs text-[#c8e3cc]">
           {statusMsg}
         </div>
       )}
@@ -246,7 +246,7 @@ export default function PassPlannerPage() {
                     <td className="py-2.5 pr-4 font-mono text-xs text-slate-300">
                       {p.los_utc.replace("T", " ").slice(0, 19)}
                     </td>
-                    <td className="py-2.5 pr-4 font-mono font-semibold text-[#8BBB92]">
+                    <td className="py-2.5 pr-4 font-mono font-semibold text-[#929DA7]">
                       {p.max_elevation_deg.toFixed(1)}°
                     </td>
                     <td className="py-2.5 pr-4 font-mono text-xs text-slate-300">
@@ -270,7 +270,7 @@ export default function PassPlannerPage() {
                       <button
                         type="button"
                         onClick={() => handleTrackPass(p)}
-                        className="inline-flex items-center gap-1 rounded-lg bg-[#2A835F] px-3 py-1 text-xs font-semibold text-white hover:bg-[#8BBB92] hover:text-[#092328]"
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#D41514] px-3 py-1 text-xs font-semibold text-white hover:bg-[#929DA7] hover:text-[#080808]"
                       >
                         <Play className="h-3 w-3" aria-hidden="true" />
                         Track

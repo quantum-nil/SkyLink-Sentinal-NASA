@@ -119,7 +119,7 @@ export default function HardwareMonitoringPage() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-white flex items-center gap-2.5">
-            <Cpu className="h-6 w-6 text-[#8BBB92]" aria-hidden="true" />
+            <Cpu className="h-6 w-6 text-[#929DA7]" aria-hidden="true" />
             Hardware Monitoring
           </h1>
           <p className="text-sm text-slate-400">
@@ -175,7 +175,7 @@ export default function HardwareMonitoringPage() {
       )}
 
       {actionMsg && (
-        <div className="rounded-lg border border-[#8BBB92]/30 bg-[#12544F]/40 px-4 py-2.5 text-xs text-[#c8e3cc]">
+        <div className="rounded-lg border border-[#929DA7]/30 bg-[#17191C]/40 px-4 py-2.5 text-xs text-[#c8e3cc]">
           {actionMsg}
         </div>
       )}
@@ -195,7 +195,7 @@ export default function HardwareMonitoringPage() {
                   onClick={() => setGaugeMode(m)}
                   className={`rounded-full px-2.5 py-0.5 font-semibold transition-colors ${
                     gaugeMode === m
-                      ? "bg-[#2A835F] text-white"
+                      ? "bg-[#D41514] text-white"
                       : "text-slate-300 hover:text-white"
                   }`}
                 >
@@ -300,7 +300,7 @@ export default function HardwareMonitoringPage() {
         <section className="rounded-xl liquid-glass p-5 space-y-5">
           <div className="flex items-center justify-between">
             <h2 className="text-base font-semibold text-white flex items-center gap-2">
-              <Sliders className="h-4 w-4 text-[#8BBB92]" aria-hidden="true" />
+              <Sliders className="h-4 w-4 text-[#929DA7]" aria-hidden="true" />
               Manual Jog &amp; Calibration
             </h2>
             <span className="text-xs text-slate-400">Safe Range: Az 10–170°, El 15–100°</span>
@@ -310,7 +310,7 @@ export default function HardwareMonitoringPage() {
             <div>
               <div className="flex justify-between text-xs text-slate-300 mb-1">
                 <label htmlFor="jog-az">Target Sky Azimuth</label>
-                <span className="font-mono text-[#8BBB92]">{jogAz}°</span>
+                <span className="font-mono text-[#929DA7]">{jogAz}°</span>
               </div>
               <input
                 id="jog-az"
@@ -319,14 +319,14 @@ export default function HardwareMonitoringPage() {
                 max={360}
                 value={jogAz}
                 onChange={(e) => setJogAz(Number(e.target.value))}
-                className="w-full accent-[#8BBB92]"
+                className="w-full accent-[#929DA7]"
               />
             </div>
 
             <div>
               <div className="flex justify-between text-xs text-slate-300 mb-1">
                 <label htmlFor="jog-el">Target Sky Elevation</label>
-                <span className="font-mono text-[#8BBB92]">{jogEl}°</span>
+                <span className="font-mono text-[#929DA7]">{jogEl}°</span>
               </div>
               <input
                 id="jog-el"
@@ -335,7 +335,7 @@ export default function HardwareMonitoringPage() {
                 max={90}
                 value={jogEl}
                 onChange={(e) => setJogEl(Number(e.target.value))}
-                className="w-full accent-[#8BBB92]"
+                className="w-full accent-[#929DA7]"
               />
             </div>
 
@@ -343,7 +343,7 @@ export default function HardwareMonitoringPage() {
               <button
                 type="button"
                 onClick={() => handleMove(jogAz, jogEl)}
-                className="rounded-lg bg-[#2A835F] px-4 py-2 text-xs font-semibold text-white hover:bg-[#8BBB92]"
+                className="rounded-lg bg-[#D41514] px-4 py-2 text-xs font-semibold text-white hover:bg-[#929DA7]"
               >
                 Send Move Command
               </button>
@@ -420,7 +420,7 @@ export default function HardwareMonitoringPage() {
             </div>
             <button
               type="submit"
-              className="rounded-lg border border-[#8BBB92]/40 bg-[#12544F]/40 px-4 py-1.5 text-xs font-semibold text-[#8BBB92] hover:bg-[#2A835F]/35"
+              className="rounded-lg border border-[#929DA7]/40 bg-[#17191C]/40 px-4 py-1.5 text-xs font-semibold text-[#929DA7] hover:bg-[#D41514]/35"
             >
               Save Calibration Offsets
             </button>
@@ -432,7 +432,7 @@ export default function HardwareMonitoringPage() {
       <section className="rounded-xl liquid-glass p-5">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
           <h2 className="text-base font-semibold text-white flex items-center gap-2">
-            <Activity className="h-4 w-4 text-[#8BBB92]" aria-hidden="true" />
+            <Activity className="h-4 w-4 text-[#929DA7]" aria-hidden="true" />
             Live Servo Monitor — Commanded vs Measured Angles
           </h2>
           <span className="text-xs text-slate-400">
@@ -448,13 +448,13 @@ export default function HardwareMonitoringPage() {
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={history}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#12544F" />
+                <CartesianGrid strokeDasharray="3 3" stroke="#17191C" />
                 <XAxis dataKey="time" stroke="#94a3b8" fontSize={11} />
                 <YAxis stroke="#94a3b8" fontSize={11} unit="°" />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: "#092328",
-                    borderColor: "#2A835F",
+                    backgroundColor: "#080808",
+                    borderColor: "#D41514",
                     color: "#f8fafc",
                   }}
                 />
@@ -463,7 +463,7 @@ export default function HardwareMonitoringPage() {
                   type="monotone"
                   dataKey="commanded_az"
                   name="Commanded Az (°)"
-                  stroke="#8BBB92"
+                  stroke="#929DA7"
                   strokeWidth={2}
                   dot={false}
                 />
@@ -481,7 +481,7 @@ export default function HardwareMonitoringPage() {
                   type="monotone"
                   dataKey="commanded_el"
                   name="Commanded El (°)"
-                  stroke="#2A835F"
+                  stroke="#D41514"
                   strokeWidth={2}
                   dot={false}
                 />

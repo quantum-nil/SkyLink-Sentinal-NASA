@@ -49,7 +49,7 @@ export function AzimuthPolarGauge({ commandedAz, measuredAz, connected }: Azimut
             connected
               ? highErr
                 ? "bg-amber-500/20 text-amber-300"
-                : "bg-[#2A835F]/40 text-[#8BBB92]"
+                : "bg-[#D41514]/40 text-[#929DA7]"
               : "bg-slate-800/80 text-slate-400"
           }`}
         >
@@ -65,11 +65,11 @@ export function AzimuthPolarGauge({ commandedAz, measuredAz, connected }: Azimut
         aria-label={`Azimuth polar gauge: commanded ${commandedAz ?? "none"} degrees`}
         className="overflow-visible"
       >
-        <circle cx={cx} cy={cy} r={r} fill="#092328" stroke="#2A835F" strokeWidth="1.5" strokeOpacity="0.65" />
-        <circle cx={cx} cy={cy} r={r * 0.66} fill="none" stroke="#12544F" strokeDasharray="3 3" />
-        <circle cx={cx} cy={cy} r={r * 0.33} fill="none" stroke="#12544F" strokeDasharray="3 3" />
-        <line x1={cx - r} y1={cy} x2={cx + r} y2={cy} stroke="#12544F" strokeWidth="1" />
-        <line x1={cx} y1={cy - r} x2={cx} y2={cy + r} stroke="#12544F" strokeWidth="1" />
+        <circle cx={cx} cy={cy} r={r} fill="#080808" stroke="#D41514" strokeWidth="1.5" strokeOpacity="0.65" />
+        <circle cx={cx} cy={cy} r={r * 0.66} fill="none" stroke="#17191C" strokeDasharray="3 3" />
+        <circle cx={cx} cy={cy} r={r * 0.33} fill="none" stroke="#17191C" strokeDasharray="3 3" />
+        <line x1={cx - r} y1={cy} x2={cx + r} y2={cy} stroke="#17191C" strokeWidth="1" />
+        <line x1={cx} y1={cy - r} x2={cx} y2={cy + r} stroke="#17191C" strokeWidth="1" />
 
         {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => {
           const lblPt = degToPoint(cx, cy, r + 14, deg);
@@ -95,11 +95,11 @@ export function AzimuthPolarGauge({ commandedAz, measuredAz, connected }: Azimut
               y1={cy}
               x2={cmdPt.x}
               y2={cmdPt.y}
-              stroke="#8BBB92"
+              stroke="#929DA7"
               strokeWidth="2.5"
               strokeLinecap="round"
             />
-            <circle cx={cmdPt.x} cy={cmdPt.y} r={5.5} fill="#8BBB92" stroke="#092328" strokeWidth="1.5" />
+            <circle cx={cmdPt.x} cy={cmdPt.y} r={5.5} fill="#929DA7" stroke="#080808" strokeWidth="1.5" />
           </>
         )}
 
@@ -119,19 +119,19 @@ export function AzimuthPolarGauge({ commandedAz, measuredAz, connected }: Azimut
               cy={measPt.y}
               r={4.5}
               fill={highErr ? "#f59e0b" : "#38bdf8"}
-              stroke="#092328"
+              stroke="#080808"
               strokeWidth="1.5"
             />
           </>
         )}
 
-        <circle cx={cx} cy={cy} r={4} fill="#8BBB92" />
+        <circle cx={cx} cy={cy} r={4} fill="#929DA7" />
       </svg>
 
       <div className="mt-2 grid grid-cols-2 gap-4 w-full text-center text-xs">
         <div>
           <div className="text-[11px] text-slate-400">Cmd</div>
-          <div className="font-mono font-bold text-[#8BBB92]">
+          <div className="font-mono font-bold text-[#929DA7]">
             {commandedAz !== null ? `${commandedAz.toFixed(1)}°` : "--"}
           </div>
         </div>
@@ -180,7 +180,7 @@ export function ElevationSemiGauge({ commandedEl, measuredEl, connected }: Eleva
             connected
               ? highErr
                 ? "bg-amber-500/20 text-amber-300"
-                : "bg-[#2A835F]/40 text-[#8BBB92]"
+                : "bg-[#D41514]/40 text-[#929DA7]"
               : "bg-slate-800/80 text-slate-400"
           }`}
         >
@@ -198,21 +198,21 @@ export function ElevationSemiGauge({ commandedEl, measuredEl, connected }: Eleva
       >
         <path
           d={`M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy} Z`}
-          fill="#092328"
-          stroke="#2A835F"
+          fill="#080808"
+          stroke="#D41514"
           strokeWidth="1.5"
           strokeOpacity="0.65"
         />
         <path
           d={`M ${cx - r * 0.6} ${cy} A ${r * 0.6} ${r * 0.6} 0 0 1 ${cx + r * 0.6} ${cy}`}
           fill="none"
-          stroke="#12544F"
+          stroke="#17191C"
           strokeDasharray="3 3"
         />
 
         {[45, 90, 135].map((deg) => {
           const p = elToPoint(deg, r);
-          return <line key={deg} x1={cx} y1={cy} x2={p.x} y2={p.y} stroke="#12544F" strokeWidth="1" />;
+          return <line key={deg} x1={cx} y1={cy} x2={p.x} y2={p.y} stroke="#17191C" strokeWidth="1" />;
         })}
 
         {[0, 45, 90, 135, 180].map((deg) => {
@@ -239,11 +239,11 @@ export function ElevationSemiGauge({ commandedEl, measuredEl, connected }: Eleva
               y1={cy}
               x2={cmdPt.x}
               y2={cmdPt.y}
-              stroke="#8BBB92"
+              stroke="#929DA7"
               strokeWidth="2.5"
               strokeLinecap="round"
             />
-            <circle cx={cmdPt.x} cy={cmdPt.y} r={5.5} fill="#8BBB92" stroke="#092328" strokeWidth="1.5" />
+            <circle cx={cmdPt.x} cy={cmdPt.y} r={5.5} fill="#929DA7" stroke="#080808" strokeWidth="1.5" />
           </>
         )}
 
@@ -263,19 +263,19 @@ export function ElevationSemiGauge({ commandedEl, measuredEl, connected }: Eleva
               cy={measPt.y}
               r={4.5}
               fill={highErr ? "#f59e0b" : "#38bdf8"}
-              stroke="#092328"
+              stroke="#080808"
               strokeWidth="1.5"
             />
           </>
         )}
 
-        <circle cx={cx} cy={cy} r={4} fill="#8BBB92" />
+        <circle cx={cx} cy={cy} r={4} fill="#929DA7" />
       </svg>
 
       <div className="mt-2 grid grid-cols-2 gap-4 w-full text-center text-xs">
         <div>
           <div className="text-[11px] text-slate-400">Cmd</div>
-          <div className="font-mono font-bold text-[#8BBB92]">
+          <div className="font-mono font-bold text-[#929DA7]">
             {commandedEl !== null ? `${commandedEl.toFixed(1)}°` : "--"}
           </div>
         </div>

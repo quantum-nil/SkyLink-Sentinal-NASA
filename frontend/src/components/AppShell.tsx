@@ -133,15 +133,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <div className="relative flex min-h-screen flex-col text-slate-100">
       {/* Ambient liquid-light orbs behind glass chrome & cards */}
       <div
-        className="liquid-orb h-[440px] w-[440px] -top-24 left-12 bg-[#2A835F]/45"
+        className="liquid-orb h-[440px] w-[440px] -top-24 left-12 bg-[#D41514]/45"
         aria-hidden="true"
       />
       <div
-        className="liquid-orb h-[400px] w-[400px] top-1/3 -right-24 bg-[#12544F]/60"
+        className="liquid-orb h-[400px] w-[400px] top-1/3 -right-24 bg-[#17191C]/60"
         aria-hidden="true"
       />
       <div
-        className="liquid-orb h-[360px] w-[360px] -bottom-24 left-1/3 bg-[#8BBB92]/25"
+        className="liquid-orb h-[360px] w-[360px] -bottom-24 left-1/3 bg-[#929DA7]/25"
         aria-hidden="true"
       />
 
@@ -149,7 +149,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {pathname !== "/" && (
         <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b liquid-glass-chrome px-4 md:px-6">
         <Link href="/" className="flex items-center gap-3 shrink-0">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#2A835F]/35 text-[#8BBB92] ring-1 ring-[#8BBB92]/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.3)]">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#D41514]/35 text-[#929DA7] ring-1 ring-[#929DA7]/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.3)]">
             <Radio className="h-5 w-5" aria-hidden="true" />
           </div>
           <div className="hidden sm:block">
@@ -165,8 +165,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Right Status Pills & Settings */}
         <div className="flex items-center gap-2 shrink-0">
           {trackingLive.active && (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#2A835F]/40 px-2.5 py-1 text-[11px] font-semibold text-[#c8e3cc] ring-1 ring-[#8BBB92]/50 backdrop-blur-md">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#8BBB92] animate-pulse" />
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#D41514]/40 px-2.5 py-1 text-[11px] font-semibold text-[#c8e3cc] ring-1 ring-[#929DA7]/50 backdrop-blur-md">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#929DA7] animate-pulse" />
               TRACKING #{trackingLive.noradId}
             </span>
           )}
@@ -202,7 +202,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           {config && (
             <span className="hidden xl:inline-flex items-center gap-1 rounded-full border border-white/12 bg-white/6 px-2.5 py-1 text-[11px] text-slate-300 font-mono">
-              <MapPin className="h-3 w-3 text-[#8BBB92]" aria-hidden="true" />
+              <MapPin className="h-3 w-3 text-[#929DA7]" aria-hidden="true" />
               {config.latitude.toFixed(2)}°, {config.longitude.toFixed(2)}°
             </span>
           )}
@@ -211,7 +211,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             href="/settings"
             className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/12 px-3.5 py-1.5 text-xs font-medium text-white backdrop-blur-md hover:bg-white/20 transition-colors shadow-[inset_0_1px_0_rgba(255,255,255,0.3)]"
           >
-            <Settings className="h-3.5 w-3.5 text-[#8BBB92]" aria-hidden="true" />
+            <Settings className="h-3.5 w-3.5 text-[#929DA7]" aria-hidden="true" />
             <span className="hidden sm:inline">Settings</span>
           </Link>
 
@@ -220,7 +220,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/8 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/15"
             title="Help & Scientific Documentation"
           >
-            <HelpCircle className="h-3.5 w-3.5 text-[#8BBB92]" aria-hidden="true" />
+            <HelpCircle className="h-3.5 w-3.5 text-[#929DA7]" aria-hidden="true" />
             <span className="hidden lg:inline">Help</span>
           </Link>
 
@@ -229,7 +229,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/8 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/15"
             title="Switch Operator / Demo Mode"
           >
-            <UserCheck className="h-3.5 w-3.5 text-[#8BBB92]" aria-hidden="true" />
+            <UserCheck className="h-3.5 w-3.5 text-[#929DA7]" aria-hidden="true" />
             <span className="hidden md:inline">
               {sessionMode ? sessionMode.username : "Login / Demo"}
             </span>
@@ -285,7 +285,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               >
                 <Icon
                   className={`h-4 w-4 sm:h-[18px] sm:w-[18px] shrink-0 transition-transform duration-200 group-hover:scale-110 ${
-                    active ? "text-[#8BBB92]" : "text-slate-300 group-hover:text-white"
+                    active ? "text-[#929DA7]" : "text-slate-300 group-hover:text-white"
                   }`}
                   aria-hidden="true"
                 />
@@ -303,7 +303,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           {/* Live UTC Clock Pill */}
           <div className="hidden md:flex items-center gap-2 rounded-full border border-white/15 bg-white/8 px-3.5 py-2 text-xs text-slate-100 whitespace-nowrap shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]">
-            <Clock className="h-3.5 w-3.5 text-[#8BBB92] shrink-0" aria-hidden="true" />
+            <Clock className="h-3.5 w-3.5 text-[#929DA7] shrink-0" aria-hidden="true" />
             <span className="font-mono">{utcNow || "Loading UTC..."}</span>
           </div>
         </div>
@@ -414,7 +414,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <label htmlFor="cfg-apikey" className="block text-xs font-medium text-slate-200">
                     Control API Key (X-API-Key)
                   </label>
-                  <span className="text-[10px] text-[#8BBB92]">
+                  <span className="text-[10px] text-[#929DA7]">
                     {authEnforced ? "Auth Enforced" : "Open Local Mode"}
                   </span>
                 </div>
@@ -439,7 +439,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <button
                   type="submit"
                   disabled={saving}
-                  className="rounded-full bg-[#2A835F] px-4 py-2 text-xs font-semibold text-white hover:bg-[#8BBB92] hover:text-[#092328] disabled:opacity-50"
+                  className="rounded-full bg-[#D41514] px-4 py-2 text-xs font-semibold text-white hover:bg-[#929DA7] hover:text-[#080808] disabled:opacity-50"
                 >
                   {saving ? "Saving..." : "Save Configuration"}
                 </button>

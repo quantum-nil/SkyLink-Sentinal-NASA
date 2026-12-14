@@ -63,7 +63,7 @@ export default function ReportsPage() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-white flex items-center gap-2.5">
-            <FileBarChart2 className="h-6 w-6 text-[#8BBB92]" aria-hidden="true" />
+            <FileBarChart2 className="h-6 w-6 text-[#929DA7]" aria-hidden="true" />
             Reports &amp; Data Export
           </h1>
           <p className="text-sm text-slate-400">
@@ -83,7 +83,7 @@ export default function ReportsPage() {
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#2A835F] px-4 py-2 text-xs font-semibold text-white hover:bg-[#8BBB92] hover:text-[#092328]"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#D41514] px-4 py-2 text-xs font-semibold text-white hover:bg-[#929DA7] hover:text-[#080808]"
           >
             <Printer className="h-3.5 w-3.5" aria-hidden="true" />
             Print / Save PDF Report
@@ -101,7 +101,7 @@ export default function ReportsPage() {
         </div>
         <div className="rounded-xl liquid-glass p-4">
           <div className="text-xs text-slate-400">Motor Commands</div>
-          <div className="mt-1 text-2xl font-bold font-mono text-[#8BBB92]">
+          <div className="mt-1 text-2xl font-bold font-mono text-[#929DA7]">
             {loading ? "--" : summary?.counts.motor_commands ?? 0}
           </div>
         </div>
@@ -135,7 +135,7 @@ export default function ReportsPage() {
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-sm font-semibold text-white">{item.title}</h3>
-                  <span className="rounded-full bg-[#12544F]/60 px-2.5 py-0.5 text-[11px] font-mono text-[#8BBB92]">
+                  <span className="rounded-full bg-[#17191C]/60 px-2.5 py-0.5 text-[11px] font-mono text-[#929DA7]">
                     {item.count} rows
                   </span>
                 </div>
@@ -144,7 +144,7 @@ export default function ReportsPage() {
               <div>
                 <a
                   href={item.href}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#2A835F] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#8BBB92] hover:text-[#092328]"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#D41514] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#929DA7] hover:text-[#080808]"
                 >
                   <Download className="h-3.5 w-3.5" aria-hidden="true" />
                   Download CSV
@@ -162,17 +162,17 @@ export default function ReportsPage() {
           <div className="h-60 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={summary?.faults_by_cause ?? []}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#12544F" />
+                <CartesianGrid strokeDasharray="3 3" stroke="#17191C" />
                 <XAxis dataKey="cause" stroke="#94a3b8" fontSize={10} />
                 <YAxis stroke="#94a3b8" fontSize={11} allowDecimals={false} />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: "#092328",
-                    borderColor: "#2A835F",
+                    backgroundColor: "#080808",
+                    borderColor: "#D41514",
                     color: "#f8fafc",
                   }}
                 />
-                <Bar dataKey="count" name="Faults" fill="#8BBB92" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="count" name="Faults" fill="#929DA7" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -183,17 +183,17 @@ export default function ReportsPage() {
           <div className="h-60 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={summary?.events_by_type ?? []}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#12544F" />
+                <CartesianGrid strokeDasharray="3 3" stroke="#17191C" />
                 <XAxis dataKey="type" stroke="#94a3b8" fontSize={10} />
                 <YAxis stroke="#94a3b8" fontSize={11} allowDecimals={false} />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: "#092328",
-                    borderColor: "#2A835F",
+                    backgroundColor: "#080808",
+                    borderColor: "#D41514",
                     color: "#f8fafc",
                   }}
                 />
-                <Bar dataKey="count" name="Events" fill="#2A835F" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="count" name="Events" fill="#D41514" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>

@@ -333,7 +333,7 @@ export default function MissionControlPage() {
       >
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-white flex items-center gap-2.5">
-            <Radar className="h-6 w-6 text-[#8BBB92]" aria-hidden="true" />
+            <Radar className="h-6 w-6 text-[#929DA7]" aria-hidden="true" />
             Mission Control
           </h1>
           <p className="text-sm text-slate-400">
@@ -381,7 +381,7 @@ export default function MissionControlPage() {
               fetchPositionAndTracking(selectedNorad, true);
               fetchPasses(selectedNorad, true);
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#8BBB92]/40 bg-[#12544F]/40 px-3 py-2 text-xs font-semibold text-[#8BBB92] hover:bg-[#2A835F]/30"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#929DA7]/40 bg-[#17191C]/40 px-3 py-2 text-xs font-semibold text-[#929DA7] hover:bg-[#D41514]/30"
           >
             <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
             Refresh TLE
@@ -400,7 +400,7 @@ export default function MissionControlPage() {
       )}
 
       {actionMsg && (
-        <div className="rounded-lg border border-[#8BBB92]/30 bg-[#12544F]/40 px-4 py-2.5 text-xs text-[#c8e3cc]">
+        <div className="rounded-lg border border-[#929DA7]/30 bg-[#17191C]/40 px-4 py-2.5 text-xs text-[#c8e3cc]">
           {actionMsg}
         </div>
       )}
@@ -412,7 +412,7 @@ export default function MissionControlPage() {
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 pb-4">
             <div>
               <div className="flex items-center gap-2">
-                <Satellite className="h-5 w-5 text-[#8BBB92]" aria-hidden="true" />
+                <Satellite className="h-5 w-5 text-[#929DA7]" aria-hidden="true" />
                 <h2 className="text-lg font-bold text-white">
                   {position ? position.satellite : loading ? "Loading..." : "No Satellite"}
                 </h2>
@@ -467,7 +467,7 @@ export default function MissionControlPage() {
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
             <div className="liquid-glass-tile p-3.5">
               <div className="text-xs text-slate-400">Azimuth</div>
-              <div className="mt-1 text-2xl font-bold font-mono text-[#8BBB92]">
+              <div className="mt-1 text-2xl font-bold font-mono text-[#929DA7]">
                 {activeFrame
                   ? `${activeFrame.azimuth.toFixed(2)}°`
                   : position
@@ -545,7 +545,7 @@ export default function MissionControlPage() {
               <span
                 className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
                   wsConnected
-                    ? "bg-[#2A835F]/35 text-[#8BBB92] ring-1 ring-[#8BBB92]/40"
+                    ? "bg-[#D41514]/35 text-[#929DA7] ring-1 ring-[#929DA7]/40"
                     : "bg-slate-800 text-slate-400"
                 }`}
               >
@@ -556,7 +556,7 @@ export default function MissionControlPage() {
               <button
                 type="button"
                 onClick={handleLoadTimelapse}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#8BBB92]/40 bg-[#12544F]/40 px-3 py-2 text-xs font-semibold text-[#8BBB92] hover:bg-[#2A835F]/35"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#929DA7]/40 bg-[#17191C]/40 px-3 py-2 text-xs font-semibold text-[#929DA7] hover:bg-[#D41514]/35"
               >
                 <FastForward className="h-3.5 w-3.5" aria-hidden="true" />
                 Time-Lapse Next Pass
@@ -588,7 +588,7 @@ export default function MissionControlPage() {
                 className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
                   trackingActive
                     ? "bg-rose-500 text-white hover:bg-rose-400"
-                    : "bg-[#2A835F] text-white hover:bg-[#8BBB92] disabled:cursor-not-allowed disabled:opacity-40"
+                    : "bg-[#D41514] text-white hover:bg-[#929DA7] disabled:cursor-not-allowed disabled:opacity-40"
                 }`}
               >
                 {trackingActive ? (
@@ -611,12 +611,12 @@ export default function MissionControlPage() {
         <section className="rounded-xl liquid-glass p-5 flex flex-col items-center justify-between">
           <div className="w-full flex items-center justify-between pb-2 gap-2">
             <h2 className="text-sm font-semibold text-white flex items-center gap-2">
-              <Compass className="h-4 w-4 text-[#8BBB92]" aria-hidden="true" />
+              <Compass className="h-4 w-4 text-[#929DA7]" aria-hidden="true" />
               Sky View
             </h2>
             <div className="flex items-center gap-2">
               {nextPass && (
-                <span className="text-[11px] text-[#8BBB92] hidden sm:inline">
+                <span className="text-[11px] text-[#929DA7] hidden sm:inline">
                   Max El: {nextPass.max_elevation_deg}°
                 </span>
               )}
@@ -628,7 +628,7 @@ export default function MissionControlPage() {
                     onClick={() => setSkyViewMode(m)}
                     className={`rounded-full px-2.5 py-0.5 font-semibold transition-colors ${
                       skyViewMode === m
-                        ? "bg-[#2A835F] text-white"
+                        ? "bg-[#D41514] text-white"
                         : "text-slate-300 hover:text-white"
                     }`}
                   >
@@ -662,10 +662,10 @@ export default function MissionControlPage() {
 
       {/* Pass Time-Lapse Scrubber Bar (when active) */}
       {timelapse && timelapse.frames.length > 0 && (
-        <section className="rounded-xl liquid-glass p-4 border-[#8BBB92]/40 space-y-2">
+        <section className="rounded-xl liquid-glass p-4 border-[#929DA7]/40 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2">
-              <span className="rounded-full bg-[#2A835F]/40 px-2.5 py-0.5 text-[11px] font-bold text-[#8BBB92]">
+              <span className="rounded-full bg-[#D41514]/40 px-2.5 py-0.5 text-[11px] font-bold text-[#929DA7]">
                 TIME-LAPSE PREVIEW
               </span>
               <span className="font-semibold text-white">{timelapse.satellite}</span>
@@ -677,7 +677,7 @@ export default function MissionControlPage() {
               <button
                 type="button"
                 onClick={() => setTimelapsePlaying(!timelapsePlaying)}
-                className="inline-flex items-center gap-1 rounded-lg bg-[#2A835F] px-3 py-1 text-xs font-semibold text-white"
+                className="inline-flex items-center gap-1 rounded-lg bg-[#D41514] px-3 py-1 text-xs font-semibold text-white"
               >
                 {timelapsePlaying ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
                 {timelapsePlaying ? "Pause" : "Play"}
@@ -689,7 +689,7 @@ export default function MissionControlPage() {
                   onClick={() => setTimelapseSpeed(sp)}
                   className={`rounded px-2 py-1 text-[11px] font-mono ${
                     timelapseSpeed === sp
-                      ? "bg-[#8BBB92] text-[#092328] font-bold"
+                      ? "bg-[#929DA7] text-[#080808] font-bold"
                       : "bg-white/10 text-slate-300"
                   }`}
                 >
@@ -718,7 +718,7 @@ export default function MissionControlPage() {
               setTimelapseIndex(Number(e.target.value));
             }}
             aria-label="Time-lapse pass scrubber"
-            className="w-full accent-[#8BBB92]"
+            className="w-full accent-[#929DA7]"
           />
         </section>
       )}
@@ -727,7 +727,7 @@ export default function MissionControlPage() {
       <section className="rounded-xl liquid-glass p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-semibold text-white flex items-center gap-2">
-            <Globe className="h-4 w-4 text-[#8BBB92]" aria-hidden="true" />
+            <Globe className="h-4 w-4 text-[#929DA7]" aria-hidden="true" />
             3D Orbital Globe &amp; {constellationMode ? "LEO Constellation" : "Coverage Footprint"}
           </h2>
           <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-300">
@@ -736,7 +736,7 @@ export default function MissionControlPage() {
                 type="button"
                 onClick={() => setConstellationMode(false)}
                 className={`rounded-full px-2.5 py-0.5 font-semibold transition-colors ${
-                  !constellationMode ? "bg-[#2A835F] text-white" : "text-slate-300"
+                  !constellationMode ? "bg-[#D41514] text-white" : "text-slate-300"
                 }`}
               >
                 Single Sat
@@ -745,7 +745,7 @@ export default function MissionControlPage() {
                 type="button"
                 onClick={() => setConstellationMode(true)}
                 className={`rounded-full px-2.5 py-0.5 font-semibold transition-colors ${
-                  constellationMode ? "bg-[#2A835F] text-white" : "text-slate-300"
+                  constellationMode ? "bg-[#D41514] text-white" : "text-slate-300"
                 }`}
               >
                 Constellation (5)
@@ -785,7 +785,7 @@ export default function MissionControlPage() {
                   onClick={() => setChartsMode(m)}
                   className={`rounded-full px-2.5 py-0.5 font-semibold transition-colors ${
                     chartsMode === m
-                      ? "bg-[#2A835F] text-white"
+                      ? "bg-[#D41514] text-white"
                       : "text-slate-300 hover:text-white"
                   }`}
                 >
@@ -799,7 +799,7 @@ export default function MissionControlPage() {
               series={[
                 {
                   name: "Azimuth",
-                  color: 0x8bbb92,
+                  color: 0x929da7,
                   values: history.map((h) => h.azimuth),
                   zOffset: -0.28,
                 },
@@ -818,13 +818,13 @@ export default function MissionControlPage() {
             <div className="h-64 w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={history}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#12544F" />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#17191C" />
                   <XAxis dataKey="time" stroke="#94a3b8" fontSize={11} />
                   <YAxis stroke="#94a3b8" fontSize={11} />
                   <Tooltip
                     contentStyle={{
-                      backgroundColor: "#092328",
-                      borderColor: "#2A835F",
+                      backgroundColor: "#080808",
+                      borderColor: "#D41514",
                       color: "#f8fafc",
                     }}
                   />
@@ -833,7 +833,7 @@ export default function MissionControlPage() {
                     type="monotone"
                     dataKey="azimuth"
                     name="Azimuth (°)"
-                    stroke="#8BBB92"
+                    stroke="#929DA7"
                     strokeWidth={2}
                     dot={false}
                   />
@@ -841,7 +841,7 @@ export default function MissionControlPage() {
                     type="monotone"
                     dataKey="elevation"
                     name="Elevation (°)"
-                    stroke="#2A835F"
+                    stroke="#D41514"
                     strokeWidth={2}
                     dot={false}
                   />
@@ -864,7 +864,7 @@ export default function MissionControlPage() {
                   onClick={() => setChartsMode(m)}
                   className={`rounded-full px-2.5 py-0.5 font-semibold transition-colors ${
                     chartsMode === m
-                      ? "bg-[#2A835F] text-white"
+                      ? "bg-[#D41514] text-white"
                       : "text-slate-300 hover:text-white"
                   }`}
                 >
@@ -878,7 +878,7 @@ export default function MissionControlPage() {
               series={[
                 {
                   name: "Slant Range",
-                  color: 0x8bbb92,
+                  color: 0x929da7,
                   values: history.map((h) => h.distance_km),
                   zOffset: 0,
                 },
@@ -889,13 +889,13 @@ export default function MissionControlPage() {
             <div className="h-64 w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={history}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#12544F" />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#17191C" />
                   <XAxis dataKey="time" stroke="#94a3b8" fontSize={11} />
                   <YAxis stroke="#94a3b8" fontSize={11} domain={["auto", "auto"]} />
                   <Tooltip
                     contentStyle={{
-                      backgroundColor: "#092328",
-                      borderColor: "#2A835F",
+                      backgroundColor: "#080808",
+                      borderColor: "#D41514",
                       color: "#f8fafc",
                     }}
                   />
@@ -904,7 +904,7 @@ export default function MissionControlPage() {
                     type="monotone"
                     dataKey="distance_km"
                     name="Range (km)"
-                    stroke="#8BBB92"
+                    stroke="#929DA7"
                     strokeWidth={2}
                     dot={false}
                   />
@@ -927,7 +927,7 @@ export default function MissionControlPage() {
         </div>
 
         {passes.length === 0 ? (
-          <div className="rounded-lg border border-slate-800 bg-[#092328]/75 p-6 text-center text-sm text-slate-400">
+          <div className="rounded-lg border border-slate-800 bg-[#080808]/75 p-6 text-center text-sm text-slate-400">
             No upcoming passes above 5° elevation in the next 24 hours for this satellite.
           </div>
         ) : (
@@ -956,7 +956,7 @@ export default function MissionControlPage() {
                     <td className="py-2.5 pr-4 font-mono text-xs text-slate-300">
                       {p.los_utc.replace("T", " ").slice(0, 19)}
                     </td>
-                    <td className="py-2.5 pr-4 font-mono font-semibold text-[#8BBB92]">
+                    <td className="py-2.5 pr-4 font-mono font-semibold text-[#929DA7]">
                       {p.max_elevation_deg.toFixed(1)}°
                     </td>
                     <td className="py-2.5 pr-4 font-mono text-xs text-slate-300">

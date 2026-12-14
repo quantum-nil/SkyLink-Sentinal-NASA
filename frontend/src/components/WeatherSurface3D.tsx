@@ -52,7 +52,7 @@ export function WeatherSurface3D({
     dir.position.set(4, 6, 4);
     scene.add(dir);
 
-    const grid = new THREE.GridHelper(2.2, 10, 0x2a835f, 0x12544f);
+    const grid = new THREE.GridHelper(2.2, 10, 0xd41514, 0x17191c);
     scene.add(grid);
 
     const group = new THREE.Group();
@@ -125,7 +125,7 @@ export function WeatherSurface3D({
       } else if (estDb >= 3) {
         c.setHex(0xf59e0b);
       } else {
-        c.setHex(0x2a835f).lerp(new THREE.Color(0x8bbb92), Math.min(1, estDb / 3));
+        c.setHex(0xd41514).lerp(new THREE.Color(0x929da7), Math.min(1, estDb / 3));
       }
       colors.push(c.r, c.g, c.b);
     }
@@ -149,7 +149,7 @@ export function WeatherSurface3D({
       new THREE.Mesh(
         geom,
         new THREE.MeshBasicMaterial({
-          color: 0x8bbb92,
+          color: 0x929da7,
           wireframe: true,
           transparent: true,
           opacity: 0.18,
@@ -180,7 +180,7 @@ export function WeatherSurface3D({
         className="w-full h-full cursor-grab active:cursor-grabbing"
         aria-label="3D ITU-R P.618 attenuation surface across rain rate and elevation"
       />
-      <div className="pointer-events-none absolute bottom-1 left-2 right-2 flex flex-wrap items-center justify-between text-[10px] text-slate-300 bg-[#092328]/70 rounded px-2 py-1">
+      <div className="pointer-events-none absolute bottom-1 left-2 right-2 flex flex-wrap items-center justify-between text-[10px] text-slate-300 bg-[#080808]/70 rounded px-2 py-1">
         <span>Axes: Rain (0–100 mm/h) × Elevation (5–90°) × Fade (dB)</span>
         <span className="text-rose-300">Red Plane: {linkMarginDb} dB Margin Limit</span>
       </div>

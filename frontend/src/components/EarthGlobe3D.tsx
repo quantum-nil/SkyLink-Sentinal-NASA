@@ -49,7 +49,7 @@ function buildFootprintRing(centerLat: number, centerLon: number, angularRadiusD
     pts.push(p);
   }
   const geom = new THREE.BufferGeometry().setFromPoints(pts);
-  const mat = new THREE.LineBasicMaterial({ color: 0x8bbb92, transparent: true, opacity: 0.85 });
+  const mat = new THREE.LineBasicMaterial({ color: 0x929da7, transparent: true, opacity: 0.85 });
   return new THREE.LineLoop(geom, mat);
 }
 
@@ -91,18 +91,18 @@ export function EarthGlobe3D({
     controls.autoRotateSpeed = 0.45;
 
     // Lighting
-    const ambient = new THREE.AmbientLight(0x8bbb92, 0.85);
+    const ambient = new THREE.AmbientLight(0x929da7, 0.85);
     scene.add(ambient);
     const dirLight = new THREE.DirectionalLight(0xffffff, 1.1);
     dirLight.position.set(5, 3, 4);
     scene.add(dirLight);
 
-    // Base Earth Sphere (#092328)
+    // Base Earth Sphere (#080808)
     const earthGeom = new THREE.SphereGeometry(EARTH_RADIUS, 64, 64);
     const earthMat = new THREE.MeshPhongMaterial({
-      color: 0x092328,
+      color: 0x080808,
       emissive: 0x06191c,
-      specular: 0x12544f,
+      specular: 0x17191c,
       shininess: 18,
     });
     scene.add(new THREE.Mesh(earthGeom, earthMat));
@@ -110,7 +110,7 @@ export function EarthGlobe3D({
     // Atmospheric Rim Halo
     const atmosGeom = new THREE.SphereGeometry(EARTH_RADIUS * 1.035, 48, 48);
     const atmosMat = new THREE.MeshBasicMaterial({
-      color: 0x2a835f,
+      color: 0xd41514,
       transparent: true,
       opacity: 0.12,
       side: THREE.BackSide,
@@ -118,7 +118,7 @@ export function EarthGlobe3D({
     scene.add(new THREE.Mesh(atmosGeom, atmosMat));
 
     // Lat/Lon Graticule Grid
-    const gridMat = new THREE.LineBasicMaterial({ color: 0x12544f, transparent: true, opacity: 0.42 });
+    const gridMat = new THREE.LineBasicMaterial({ color: 0x17191c, transparent: true, opacity: 0.42 });
     for (let lat = -60; lat <= 60; lat += 30) {
       const pts: THREE.Vector3[] = [];
       for (let lon = -180; lon <= 180; lon += 6) {
@@ -140,7 +140,7 @@ export function EarthGlobe3D({
       const geo = feature(topology, topology.objects.countries as never) as unknown as {
         features: Array<{ geometry: { type: string; coordinates: unknown } }>;
       };
-      const coastMat = new THREE.LineBasicMaterial({ color: 0x2a835f, transparent: true, opacity: 0.85 });
+      const coastMat = new THREE.LineBasicMaterial({ color: 0xd41514, transparent: true, opacity: 0.85 });
 
       const addRing = (ring: number[][]) => {
         if (ring.length < 2) return;
@@ -260,7 +260,7 @@ export function EarthGlobe3D({
       dynGroup.add(
         new THREE.Line(
           new THREE.BufferGeometry().setFromPoints(pastPts),
-          new THREE.LineBasicMaterial({ color: 0x8bbb92, transparent: true, opacity: 0.45 })
+          new THREE.LineBasicMaterial({ color: 0x929da7, transparent: true, opacity: 0.45 })
         )
       );
     }
@@ -284,7 +284,7 @@ export function EarthGlobe3D({
 
     const satMesh = new THREE.Mesh(
       new THREE.SphereGeometry(0.028, 16, 16),
-      new THREE.MeshBasicMaterial({ color: visible ? 0x8bbb92 : 0xf59e0b })
+      new THREE.MeshBasicMaterial({ color: visible ? 0x929da7 : 0xf59e0b })
     );
     satMesh.position.copy(satPos);
     dynGroup.add(satMesh);
@@ -292,7 +292,7 @@ export function EarthGlobe3D({
     dynGroup.add(
       new THREE.Line(
         new THREE.BufferGeometry().setFromPoints([subPos, satPos]),
-        new THREE.LineBasicMaterial({ color: 0x8bbb92, transparent: true, opacity: 0.65 })
+        new THREE.LineBasicMaterial({ color: 0x929da7, transparent: true, opacity: 0.65 })
       )
     );
 
@@ -310,7 +310,7 @@ export function EarthGlobe3D({
       dynGroup.add(
         new THREE.Line(
           new THREE.BufferGeometry().setFromPoints([stnPos, satPos]),
-          new THREE.LineBasicMaterial({ color: 0x8bbb92, transparent: true, opacity: 0.9 })
+          new THREE.LineBasicMaterial({ color: 0x929da7, transparent: true, opacity: 0.9 })
         )
       );
     }
@@ -324,10 +324,10 @@ export function EarthGlobe3D({
         aria-label="Interactive 3D Earth globe showing satellite orbit, coverage footprint, and ground station"
       />
       {trackData && (
-        <div className="pointer-events-none absolute bottom-2 left-2 right-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300 bg-[#092328]/75 backdrop-blur-md border border-[#8BBB92]/20 rounded-lg px-3 py-1.5">
+        <div className="pointer-events-none absolute bottom-2 left-2 right-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300 bg-[#080808]/75 backdrop-blur-md border border-[#929DA7]/20 rounded-lg px-3 py-1.5">
           <span>
             Subpoint:{" "}
-            <strong className="font-mono text-[#8BBB92]">
+            <strong className="font-mono text-[#929DA7]">
               {trackData.current.lat.toFixed(2)}°, {trackData.current.lon.toFixed(2)}°
             </strong>
           </span>
