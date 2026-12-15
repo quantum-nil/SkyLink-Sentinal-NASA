@@ -508,6 +508,23 @@ export const api = {
     ),
   getFleetNetworkStatus: (noradId: number) =>
     fetchJson<FleetNetworkStatusResponse>(`/api/fleet/network-status?norad_id=${noradId}`),
+  getWeatherPassSchedule: (
+    noradId: number,
+    hours = 24,
+    minEl = 5,
+    frequencyGhz?: number,
+    linkMarginDb?: number
+  ) => {
+    const params = new URLSearchParams({
+      hours_ahead: String(hours),
+      min_elevation_deg: String(minEl),
+    });
+    if (frequencyGhz !== undefined) params.set("frequency_ghz", String(frequencyGhz));
+    if (linkMarginDb !== undefined) params.set("link_margin_db", String(linkMarginDb));
+    return fetchJson<WeatherPassScheduleResponse>(
+      `/api/passes/${noradId}/weather-schedule?${params.toString()}`
+    );
+  },
 };
 
 export interface GroundStation {
@@ -571,5 +588,58 @@ export interface FleetNetworkStatusResponse {
   recommended_station_id: number | null;
   handoff_recommended: boolean;
   handoff_reason: string;
+  timestamp: string;
+}
+
+export interface WeatherScoredPass extends PassInfo {
+  weather_score: "GREEN" | "AMBER" | "RED";
+  forecast_rain_mm_h: number;
+  precip_prob_pct: number;
+  attenuation_db: number;
+  remaining_margin_db: number | null;
+  risk: string;
+  sband_fallback_db: number | null;
+  recommended_station: {
+    id: number;
+    code: string;
+    name: string;
+    attenuation_db: number;
+    rain_mm_h: number;
+  } | null;
+  advice: string;
+}
+
+export interface WeatherPassScheduleResponse {
+  norad_id: number;
+  satellite: string;
+  station: { name: string; lat: number; lon: number };
+  frequency_ghz: number;
+  link_margin_db: number;
+  hours_ahead: number;
+  weather_available: boolean;
+  summary: {
+    total: number;
+    green: number;
+    amber: number;
+    red: number;
+    alerts_count: number;
+  };
+  alerts: Array<{
+    pass_id: string;
+    aos_utc: string;
+    score_band: "AMBER" | "RED";
+    attenuation_db: number;
+    advice: string;
+    recommended_station: {
+      id: number;
+      code: string;
+      name: string;
+      attenuation_db: number;
+      rain_mm_h: number;
+    } | null;
+  }>;
+  passes: WeatherScoredPass[];
+  radar: { available?: boolean; generated_utc?: string; tile_url_template?: string };
+  data_source: string;
   timestamp: string;
 }

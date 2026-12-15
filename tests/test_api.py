@@ -252,3 +252,21 @@ def test_fleet_stations_network_and_handoff():
 
     del_res = client.delete(f"/api/fleet/{new_st['id']}")
     assert del_res.status_code == 200
+
+
+def test_weather_aware_pass_scheduler_and_handoff_alerts():
+    res = client.get("/api/passes/25544/weather-schedule?hours_ahead=24&frequency_ghz=14.2")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["norad_id"] == 25544
+    assert data["frequency_ghz"] == 14.2
+    assert "summary" in data
+    assert data["summary"]["total"] == len(data["passes"])
+    assert (
+        data["summary"]["green"] + data["summary"]["amber"] + data["summary"]["red"]
+        == data["summary"]["total"]
+    )
+    for p in data["passes"]:
+        assert p["weather_score"] in ("GREEN", "AMBER", "RED")
+        assert "attenuation_db" in p
+        assert "advice" in p

@@ -1656,6 +1656,202 @@ def get_fleet_network_status(
     }
 
 
+@app.get("/api/passes/{norad_id}/weather-schedule")
+def get_weather_aware_pass_schedule(
+    norad_id: int,
+    hours_ahead: int = Query(24, ge=6, le=72),
+    min_elevation_deg: float = Query(5.0, ge=0.0, le=80.0),
+    frequency_ghz: Optional[float] = Query(None, gt=0.1, le=100.0),
+    link_margin_db: Optional[float] = Query(None, ge=0.0, le=60.0),
+    db: Session = Depends(get_db),
+):
+    cfg = _get_config(db)
+    freq = frequency_ghz if frequency_ghz is not None else cfg.default_frequency_ghz
+    margin = link_margin_db if link_margin_db is not None else cfg.default_link_margin_db
+
+    passes_res = calculate_upcoming_passes(
+        db,
+        norad_id=norad_id,
+        latitude=cfg.latitude,
+        longitude=cfg.longitude,
+        elevation_m=cfg.elevation_m,
+        hours_ahead=hours_ahead,
+        min_elevation_deg=min_elevation_deg,
+    )
+
+    hourly = []
+    weather_available = True
+    try:
+        hourly = fetch_hourly_open_meteo_forecast(
+            cfg.latitude, cfg.longitude, hours=min(hours_ahead, 72)
+        )
+    except Exception:
+        weather_available = False
+
+    hourly_map = {pt["time_utc"][:13]: pt for pt in hourly}
+
+    # Pre-fetch backup fleet stations and their forecasts if any exist
+    backup_stations = (
+        db.query(GroundStationRecord)
+        .filter(GroundStationRecord.is_active.is_(False))
+        .all()
+    )
+    backup_forecasts = {}
+    for bst in backup_stations:
+        try:
+            b_hourly = fetch_hourly_open_meteo_forecast(
+                bst.latitude, bst.longitude, hours=min(hours_ahead, 48)
+            )
+            backup_forecasts[bst.id] = {pt["time_utc"][:13]: pt for pt in b_hourly}
+        except Exception:
+            backup_forecasts[bst.id] = {}
+
+    scored_passes = []
+    green_count = 0
+    amber_count = 0
+    red_count = 0
+    alerts = []
+
+    for p in passes_res.get("passes", []):
+        peak_hour_key = p["peak_utc"][:13]
+        matched = hourly_map.get(peak_hour_key) or (hourly[0] if hourly else None)
+        rain_val = float(matched["rain_mm_h"]) if matched else 0.0
+        prob_val = int(matched["precipitation_probability"]) if matched else 0
+
+        wx_pass = calculate_weather_risk(
+            rain_mm_h=rain_val,
+            frequency_ghz=freq,
+            elevation_deg=p["max_elevation_deg"],
+            station_lat=cfg.latitude,
+            station_elevation_m=cfg.elevation_m,
+            link_margin_db=margin,
+            data_source="OPEN_METEO_FORECAST" if weather_available else "UNAVAILABLE",
+        )
+        atten = wx_pass.get("attenuation_db") or 0.0
+        rem_margin = wx_pass.get("remaining_margin_db")
+        risk = wx_pass.get("risk", "LOW")
+
+        if risk == "HIGH" or (rem_margin is not None and rem_margin <= 0.0):
+            score_band = "RED"
+            red_count += 1
+        elif risk == "MEDIUM" or (rem_margin is not None and rem_margin <= 3.0):
+            score_band = "AMBER"
+            amber_count += 1
+        else:
+            score_band = "GREEN"
+            green_count += 1
+
+        # S-band fallback attenuation + backup station check for AMBER/RED passes
+        sband_atten = None
+        recommended_station = None
+        advice = "Clear link budget — nominal pass."
+
+        if score_band in ("AMBER", "RED"):
+            if freq > 4.0:
+                wx_sband = calculate_weather_risk(
+                    rain_mm_h=rain_val,
+                    frequency_ghz=2.2,
+                    elevation_deg=p["max_elevation_deg"],
+                    station_lat=cfg.latitude,
+                    station_elevation_m=cfg.elevation_m,
+                    link_margin_db=margin,
+                    data_source="OPEN_METEO_FORECAST",
+                )
+                sband_atten = wx_sband.get("attenuation_db")
+
+            best_backup_atten = atten
+            for bst in backup_stations:
+                b_map = backup_forecasts.get(bst.id, {})
+                b_matched = b_map.get(peak_hour_key)
+                if not b_matched:
+                    continue
+                b_rain = float(b_matched["rain_mm_h"])
+                b_wx = calculate_weather_risk(
+                    rain_mm_h=b_rain,
+                    frequency_ghz=freq,
+                    elevation_deg=p["max_elevation_deg"],
+                    station_lat=bst.latitude,
+                    station_elevation_m=bst.elevation_m,
+                    link_margin_db=bst.link_margin_db,
+                    data_source="OPEN_METEO_FORECAST",
+                )
+                b_atten = b_wx.get("attenuation_db")
+                if b_atten is not None and b_atten + 1.0 < best_backup_atten:
+                    best_backup_atten = b_atten
+                    recommended_station = {
+                        "id": bst.id,
+                        "code": bst.code,
+                        "name": bst.name,
+                        "attenuation_db": b_atten,
+                        "rain_mm_h": b_rain,
+                    }
+
+            aos_short = p["aos_utc"][11:16] + " UTC"
+            parts = [f"{aos_short} pass faces {atten:.2f} dB rain fade ({score_band})"]
+            if recommended_station:
+                parts.append(
+                    f"handoff to {recommended_station['code']} ({recommended_station['attenuation_db']:.2f} dB)"
+                )
+            elif sband_atten is not None and sband_atten < 3.0:
+                parts.append(f"switch to S-band 2.2 GHz ({sband_atten:.2f} dB)")
+            else:
+                parts.append("reschedule to next GREEN window")
+            advice = " — ".join(parts) + "."
+            alerts.append(
+                {
+                    "pass_id": p["pass_id"],
+                    "aos_utc": p["aos_utc"],
+                    "score_band": score_band,
+                    "attenuation_db": atten,
+                    "advice": advice,
+                    "recommended_station": recommended_station,
+                }
+            )
+
+        scored_passes.append(
+            {
+                **p,
+                "weather_score": score_band,
+                "forecast_rain_mm_h": rain_val,
+                "precip_prob_pct": prob_val,
+                "attenuation_db": atten,
+                "remaining_margin_db": rem_margin,
+                "risk": risk,
+                "sband_fallback_db": sband_atten,
+                "recommended_station": recommended_station,
+                "advice": advice,
+            }
+        )
+
+    radar = fetch_rainviewer_latest_frame()
+
+    return {
+        "norad_id": norad_id,
+        "satellite": passes_res.get("satellite", f"NORAD {norad_id}"),
+        "station": {
+            "name": cfg.station_name,
+            "lat": cfg.latitude,
+            "lon": cfg.longitude,
+        },
+        "frequency_ghz": freq,
+        "link_margin_db": margin,
+        "hours_ahead": hours_ahead,
+        "weather_available": weather_available,
+        "summary": {
+            "total": len(scored_passes),
+            "green": green_count,
+            "amber": amber_count,
+            "red": red_count,
+            "alerts_count": len(alerts),
+        },
+        "alerts": alerts,
+        "passes": scored_passes,
+        "radar": radar,
+        "data_source": "SKYFIELD_OPEN_METEO_P618",
+        "timestamp": utc_now_iso(),
+    }
+
+
 @app.websocket("/ws/telemetry")
 async def websocket_telemetry(websocket: WebSocket):
     await websocket.accept()
