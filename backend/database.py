@@ -148,6 +148,23 @@ class StationConfigRecord(Base):
     updated_at = Column(String(64), nullable=False)
 
 
+class GroundStationRecord(Base):
+    __tablename__ = "ground_stations"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    code = Column(String(32), unique=True, index=True, nullable=False)
+    name = Column(String(128), nullable=False)
+    role = Column(String(32), default="PRIMARY")
+    latitude = Column(Float, nullable=False)
+    longitude = Column(Float, nullable=False)
+    elevation_m = Column(Float, default=10.0)
+    frequency_ghz = Column(Float, default=2.2)
+    link_margin_db = Column(Float, default=12.0)
+    esp32_ip = Column(String(64), default="")
+    is_active = Column(Boolean, default=False)
+    created_at = Column(String(64), nullable=False)
+
+
 def init_db():
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
@@ -166,6 +183,25 @@ def init_db():
                 updated_at=utc_now_iso(),
             )
             db.add(cfg)
+            db.commit()
+            db.refresh(cfg)
+
+        if db.query(GroundStationRecord).count() == 0:
+            db.add(
+                GroundStationRecord(
+                    code="STN-01",
+                    name=cfg.station_name,
+                    role="PRIMARY",
+                    latitude=cfg.latitude,
+                    longitude=cfg.longitude,
+                    elevation_m=cfg.elevation_m,
+                    frequency_ghz=cfg.default_frequency_ghz,
+                    link_margin_db=cfg.default_link_margin_db,
+                    esp32_ip=cfg.esp32_ip or "",
+                    is_active=True,
+                    created_at=utc_now_iso(),
+                )
+            )
             db.commit()
     finally:
         db.close()

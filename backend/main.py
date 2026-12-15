@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from ai_predictor import run_predictive_maintenance
 from database import (
     FaultEventRecord,
+    GroundStationRecord,
     MotorEventRecord,
     ObservationRecord,
     SessionLocal,
@@ -37,6 +38,8 @@ from models import (
     AntennaStatusResponse,
     DiagnosisResponse,
     DiagnosisRunRequest,
+    GroundStationCreate,
+    GroundStationOut,
     PassesResponse,
     SatellitePositionResponse,
     StationConfigUpdate,
@@ -1355,6 +1358,302 @@ def get_hardware_sensors():
 @app.get("/api/ai/predictive-maintenance")
 def get_predictive_maintenance(db: Session = Depends(get_db)):
     return run_predictive_maintenance(db)
+
+
+def _station_to_dict(st: GroundStationRecord) -> dict:
+    return {
+        "id": st.id,
+        "code": st.code,
+        "name": st.name,
+        "role": st.role,
+        "latitude": st.latitude,
+        "longitude": st.longitude,
+        "elevation_m": st.elevation_m,
+        "frequency_ghz": st.frequency_ghz,
+        "link_margin_db": st.link_margin_db,
+        "esp32_ip": st.esp32_ip or "",
+        "is_active": bool(st.is_active),
+        "created_at": st.created_at,
+    }
+
+
+@app.get("/api/fleet")
+def list_fleet_stations(db: Session = Depends(get_db)):
+    stations = (
+        db.query(GroundStationRecord)
+        .order_by(GroundStationRecord.is_active.desc(), GroundStationRecord.id.asc())
+        .all()
+    )
+    return {"stations": [_station_to_dict(s) for s in stations], "count": len(stations)}
+
+
+@app.post("/api/fleet", response_model=GroundStationOut)
+def create_fleet_station(
+    req: GroundStationCreate,
+    db: Session = Depends(get_db),
+    _: None = Depends(require_control_auth),
+):
+    code_norm = req.code.strip().upper()
+    existing = db.query(GroundStationRecord).filter(GroundStationRecord.code == code_norm).first()
+    if existing:
+        raise HTTPException(status_code=409, detail=f"Station code {code_norm} already exists")
+
+    role_norm = req.role.strip().upper()
+    if role_norm not in {"PRIMARY", "CAMPUS", "RELAY", "BACKUP"}:
+        role_norm = "RELAY"
+
+    station = GroundStationRecord(
+        code=code_norm,
+        name=req.name.strip(),
+        role=role_norm,
+        latitude=req.latitude,
+        longitude=req.longitude,
+        elevation_m=req.elevation_m,
+        frequency_ghz=req.frequency_ghz,
+        link_margin_db=req.link_margin_db,
+        esp32_ip=req.esp32_ip.strip(),
+        is_active=False,
+        created_at=utc_now_iso(),
+    )
+    db.add(station)
+    db.commit()
+    db.refresh(station)
+
+    _log_system_event(
+        db,
+        event_type="FLEET_STATION_ADDED",
+        description=f"Added ground station {station.code} ({station.name}) at {station.latitude:.4f}, {station.longitude:.4f}",
+        data_source="USER_INPUT",
+        input_values=_station_to_dict(station),
+    )
+    return _station_to_dict(station)
+
+
+@app.delete("/api/fleet/{station_id}")
+def delete_fleet_station(
+    station_id: int,
+    db: Session = Depends(get_db),
+    _: None = Depends(require_control_auth),
+):
+    station = db.query(GroundStationRecord).filter(GroundStationRecord.id == station_id).first()
+    if not station:
+        raise HTTPException(status_code=404, detail="Ground station not found")
+    if station.is_active:
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot delete the currently active station. Handoff to another station first.",
+        )
+    info = _station_to_dict(station)
+    db.delete(station)
+    db.commit()
+
+    _log_system_event(
+        db,
+        event_type="FLEET_STATION_REMOVED",
+        description=f"Removed ground station {info['code']} ({info['name']})",
+        data_source="USER_INPUT",
+        input_values=info,
+    )
+    return {"status": "DELETED", "id": station_id}
+
+
+@app.post("/api/fleet/{station_id}/activate")
+def activate_fleet_station(
+    station_id: int,
+    db: Session = Depends(get_db),
+    _: None = Depends(require_control_auth),
+):
+    target = db.query(GroundStationRecord).filter(GroundStationRecord.id == station_id).first()
+    if not target:
+        raise HTTPException(status_code=404, detail="Ground station not found")
+
+    prev_active = (
+        db.query(GroundStationRecord).filter(GroundStationRecord.is_active.is_(True)).first()
+    )
+    for st in db.query(GroundStationRecord).all():
+        st.is_active = st.id == station_id
+
+    cfg = _get_config(db)
+    cfg.station_name = target.name
+    cfg.latitude = target.latitude
+    cfg.longitude = target.longitude
+    cfg.elevation_m = target.elevation_m
+    cfg.default_frequency_ghz = target.frequency_ghz
+    cfg.default_link_margin_db = target.link_margin_db
+    cfg.esp32_ip = target.esp32_ip or ""
+    cfg.updated_at = utc_now_iso()
+    db.commit()
+
+    _log_system_event(
+        db,
+        event_type="STATION_HANDOFF",
+        description=(
+            f"Pass handoff activated: {prev_active.code if prev_active else 'NONE'} -> "
+            f"{target.code} ({target.name})"
+        ),
+        data_source="FLEET_ORCHESTRATOR",
+        input_values={"from_station": prev_active.code if prev_active else None, "to_station": target.code},
+        output_values=_station_to_dict(target),
+    )
+    return {
+        "status": "ACTIVATED",
+        "active_station": _station_to_dict(target),
+        "timestamp": utc_now_iso(),
+    }
+
+
+@app.get("/api/fleet/network-status")
+def get_fleet_network_status(
+    norad_id: int = Query(25544, description="NORAD catalog ID to evaluate across all fleet stations"),
+    db: Session = Depends(get_db),
+):
+    stations = (
+        db.query(GroundStationRecord)
+        .order_by(GroundStationRecord.is_active.desc(), GroundStationRecord.id.asc())
+        .all()
+    )
+
+    evaluated = []
+    for st in stations:
+        # 1. Real Skyfield SGP4 position & upcoming pass at this station's coordinates
+        pos = None
+        next_pass = None
+        try:
+            pos = calculate_position(
+                db,
+                norad_id=norad_id,
+                latitude=st.latitude,
+                longitude=st.longitude,
+                elevation_m=st.elevation_m,
+                frequency_ghz=st.frequency_ghz,
+            )
+            passes_data = calculate_upcoming_passes(
+                db,
+                norad_id=norad_id,
+                latitude=st.latitude,
+                longitude=st.longitude,
+                elevation_m=st.elevation_m,
+                hours_ahead=24,
+            )
+            if passes_data.get("passes"):
+                next_pass = passes_data["passes"][0]
+        except Exception:
+            pos = None
+
+        # 2. Real Open-Meteo live rainfall at this station's coordinates
+        live_rain_mm_h = None
+        weather_source = "OPEN_METEO_UNAVAILABLE"
+        try:
+            om = fetch_live_open_meteo_rain(st.latitude, st.longitude)
+            live_rain_mm_h = float(om.get("rainfall_mm_h", 0.0))
+            weather_source = om.get("data_source", "OPEN_METEO_LIVE")
+        except Exception:
+            live_rain_mm_h = None
+
+        # 3. Real ITU-R P.618-13 / P.838-3 attenuation using live rain & station elevation
+        el_for_weather = (
+            pos["elevation"]
+            if pos and pos["elevation"] > 0
+            else (next_pass["max_elevation_deg"] if next_pass else -1.0)
+        )
+        weather_eval = None
+        if live_rain_mm_h is not None:
+            weather_eval = calculate_weather_risk(
+                rain_mm_h=live_rain_mm_h,
+                frequency_ghz=st.frequency_ghz,
+                elevation_deg=el_for_weather,
+                station_lat=st.latitude,
+                station_elevation_m=st.elevation_m,
+                link_margin_db=st.link_margin_db,
+            )
+
+        # 4. Honest ESP32 reachability check if configured
+        hw_status = "NOT_CONFIGURED"
+        hw_connected = False
+        if st.esp32_ip and st.esp32_ip.strip():
+            try:
+                r = requests.get(f"http://{st.esp32_ip.strip()}/status", timeout=1.2)
+                if r.status_code == 200:
+                    hw_connected = True
+                    hw_status = "CONNECTED"
+                else:
+                    hw_status = "DISCONNECTED"
+            except Exception:
+                hw_status = "DISCONNECTED"
+
+        attenuation_db = weather_eval.get("attenuation_db") if weather_eval else None
+        remaining_margin_db = weather_eval.get("remaining_margin_db") if weather_eval else None
+        link_risk = weather_eval.get("risk") if weather_eval else "UNAVAILABLE"
+
+        # Composite score for pass handoff ranking (higher = cleaner pass)
+        visible_now = bool(pos and pos.get("visible"))
+        elev_now = float(pos["elevation"]) if pos else -90.0
+        best_el = elev_now if visible_now else float(next_pass["max_elevation_deg"]) if next_pass else -90.0
+        atten_penalty = float(attenuation_db) * 4.0 if attenuation_db is not None else 0.0
+        score = (1000.0 if visible_now else 0.0) + max(0.0, best_el) * 3.0 - atten_penalty + (15.0 if hw_connected else 0.0)
+
+        evaluated.append(
+            {
+                **_station_to_dict(st),
+                "satellite": pos.get("satellite") if pos else f"NORAD {norad_id}",
+                "visible": visible_now,
+                "azimuth": pos.get("azimuth") if pos else None,
+                "elevation": pos.get("elevation") if pos else None,
+                "distance_km": pos.get("distance_km") if pos else None,
+                "doppler_shift_khz": pos.get("doppler_shift_khz") if pos else None,
+                "fspl_db": pos.get("fspl_db") if pos else None,
+                "next_pass": next_pass,
+                "live_rain_mm_h": live_rain_mm_h,
+                "attenuation_db": attenuation_db,
+                "remaining_margin_db": remaining_margin_db,
+                "link_risk": link_risk,
+                "weather_source": weather_source,
+                "hardware_status": hw_status,
+                "hardware_connected": hw_connected,
+                "score": round(score, 2),
+            }
+        )
+
+    ranked = sorted(evaluated, key=lambda x: x["score"], reverse=True)
+    best = ranked[0] if ranked else None
+    active = next((x for x in evaluated if x["is_active"]), None)
+
+    handoff_recommended = False
+    handoff_reason = "Active station is currently optimal for this satellite."
+    if best and active and best["id"] != active["id"]:
+        if best["visible"] and not active["visible"]:
+            handoff_recommended = True
+            handoff_reason = (
+                f"{best['code']} ({best['name']}) has live line-of-sight ({best['elevation']}° El) "
+                f"while active {active['code']} is below horizon ({active['elevation']}° El)."
+            )
+        elif (
+            active["link_risk"] in ("HIGH", "MEDIUM")
+            and best["attenuation_db"] is not None
+            and active["attenuation_db"] is not None
+            and best["attenuation_db"] + 1.5 < active["attenuation_db"]
+        ):
+            handoff_recommended = True
+            handoff_reason = (
+                f"Active {active['code']} has {active['attenuation_db']} dB rain fade ({active['link_risk']}); "
+                f"{best['code']} has {best['attenuation_db']} dB ({best['link_risk']})."
+            )
+        elif best["score"] - active["score"] > 20.0:
+            handoff_recommended = True
+            handoff_reason = (
+                f"{best['code']} offers higher pass geometry / cleaner link margin "
+                f"(score {best['score']} vs {active['score']})."
+            )
+
+    return {
+        "norad_id": norad_id,
+        "stations": evaluated,
+        "active_station_id": active["id"] if active else None,
+        "recommended_station_id": best["id"] if best else None,
+        "handoff_recommended": handoff_recommended,
+        "handoff_reason": handoff_reason,
+        "timestamp": utc_now_iso(),
+    }
 
 
 @app.websocket("/ws/telemetry")

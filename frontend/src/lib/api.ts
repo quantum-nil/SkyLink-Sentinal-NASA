@@ -491,4 +491,85 @@ export const api = {
       "/api/system/reset-logs",
       { method: "POST" }
     ),
+  getFleet: () => fetchJson<{ stations: GroundStation[]; count: number }>("/api/fleet"),
+  createFleetStation: (payload: GroundStationCreate) =>
+    fetchJson<GroundStation>("/api/fleet", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  deleteFleetStation: (stationId: number) =>
+    fetchJson<{ status: string; id: number }>(`/api/fleet/${stationId}`, {
+      method: "DELETE",
+    }),
+  activateFleetStation: (stationId: number) =>
+    fetchJson<{ status: string; active_station: GroundStation; timestamp: string }>(
+      `/api/fleet/${stationId}/activate`,
+      { method: "POST" }
+    ),
+  getFleetNetworkStatus: (noradId: number) =>
+    fetchJson<FleetNetworkStatusResponse>(`/api/fleet/network-status?norad_id=${noradId}`),
 };
+
+export interface GroundStation {
+  id: number;
+  code: string;
+  name: string;
+  role: string;
+  latitude: number;
+  longitude: number;
+  elevation_m: number;
+  frequency_ghz: number;
+  link_margin_db: number;
+  esp32_ip: string;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface GroundStationCreate {
+  code: string;
+  name: string;
+  role: string;
+  latitude: number;
+  longitude: number;
+  elevation_m: number;
+  frequency_ghz: number;
+  link_margin_db: number;
+  esp32_ip: string;
+}
+
+export interface FleetStationStatus extends GroundStation {
+  satellite: string;
+  visible: boolean;
+  azimuth: number | null;
+  elevation: number | null;
+  distance_km: number | null;
+  doppler_shift_khz: number | null;
+  fspl_db: number | null;
+  next_pass: {
+    pass_id: string;
+    aos_utc: string;
+    peak_utc: string;
+    los_utc: string;
+    max_elevation_deg: number;
+    duration_sec: number;
+    is_currently_active: boolean;
+  } | null;
+  live_rain_mm_h: number | null;
+  attenuation_db: number | null;
+  remaining_margin_db: number | null;
+  link_risk: string;
+  weather_source: string;
+  hardware_status: string;
+  hardware_connected: boolean;
+  score: number;
+}
+
+export interface FleetNetworkStatusResponse {
+  norad_id: number;
+  stations: FleetStationStatus[];
+  active_station_id: number | null;
+  recommended_station_id: number | null;
+  handoff_recommended: boolean;
+  handoff_reason: string;
+  timestamp: string;
+}

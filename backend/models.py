@@ -156,3 +156,30 @@ class StationConfigUpdate(BaseModel):
     default_frequency_ghz: Optional[float] = Field(None, gt=0.1, le=100.0)
     default_link_margin_db: Optional[float] = Field(None, ge=0.0, le=60.0)
     auto_tracking_enabled: Optional[bool] = None
+
+
+class GroundStationCreate(BaseModel):
+    code: str = Field(..., min_length=2, max_length=32)
+    name: str = Field(..., min_length=2, max_length=128)
+    role: str = Field("RELAY", description="PRIMARY, CAMPUS, RELAY, or BACKUP")
+    latitude: float = Field(..., ge=-90.0, le=90.0)
+    longitude: float = Field(..., ge=-180.0, le=180.0)
+    elevation_m: float = Field(10.0, ge=-500.0, le=9000.0)
+    frequency_ghz: float = Field(2.2, gt=0.1, le=100.0)
+    link_margin_db: float = Field(12.0, ge=0.0, le=60.0)
+    esp32_ip: str = Field("", max_length=64)
+
+
+class GroundStationOut(BaseModel):
+    id: int
+    code: str
+    name: str
+    role: str
+    latitude: float
+    longitude: float
+    elevation_m: float
+    frequency_ghz: float
+    link_margin_db: float
+    esp32_ip: str
+    is_active: bool
+    created_at: str

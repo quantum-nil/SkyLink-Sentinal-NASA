@@ -19,12 +19,14 @@ import {
   UserCheck,
   Sparkles,
   HelpCircle,
+  Network,
 } from "lucide-react";
 import { api, getControlApiKey, setControlApiKey, StationConfig } from "@/lib/api";
 
 const NAV_ITEMS = [
   { href: "/", label: "Mission Control", shortLabel: "Mission", icon: Radar },
   { href: "/passes", label: "Pass Planner", shortLabel: "Passes", icon: CalendarClock },
+  { href: "/fleet", label: "Fleet Network", shortLabel: "Fleet", icon: Network },
   { href: "/weather", label: "Weather", shortLabel: "Weather", icon: CloudRain },
   { href: "/hardware", label: "Hardware", shortLabel: "Hardware", icon: Cpu },
   { href: "/faults", label: "Faults", shortLabel: "Faults", icon: ShieldAlert },

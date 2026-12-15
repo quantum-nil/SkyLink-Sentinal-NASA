@@ -198,3 +198,57 @@ def test_doppler_fspl_timelapse_constellation_ai_and_ws():
         frame = ws.receive_json()
         assert "tracking" in frame
         assert "position" in frame
+
+
+def test_fleet_stations_network_and_handoff():
+    # 1. List initial fleet (seeded with active primary station)
+    res = client.get("/api/fleet")
+    assert res.status_code == 200
+    initial_stations = res.json()["stations"]
+    assert len(initial_stations) >= 1
+    orig_active = next(s for s in initial_stations if s["is_active"])
+
+    existing_test = next((s for s in initial_stations if s["code"] == "STN-TEST-02"), None)
+    if existing_test and not existing_test["is_active"]:
+        client.delete(f"/api/fleet/{existing_test['id']}")
+
+    # 2. Register a second ground station
+    create_res = client.post(
+        "/api/fleet",
+        json={
+            "code": "STN-TEST-02",
+            "name": "Bengaluru Relay Test",
+            "role": "RELAY",
+            "latitude": 13.0358,
+            "longitude": 77.5127,
+            "elevation_m": 920.0,
+            "frequency_ghz": 2.2,
+            "link_margin_db": 12.0,
+            "esp32_ip": "",
+        },
+    )
+    assert create_res.status_code == 200
+    new_st = create_res.json()
+    assert new_st["code"] == "STN-TEST-02"
+
+    # 3. Evaluate live multi-station network status for ISS (25544)
+    net_res = client.get("/api/fleet/network-status?norad_id=25544")
+    assert net_res.status_code == 200
+    net = net_res.json()
+    assert len(net["stations"]) >= 2
+    for s in net["stations"]:
+        assert s["azimuth"] is not None
+        assert s["elevation"] is not None
+        assert s["hardware_status"] in ("CONNECTED", "DISCONNECTED", "NOT_CONFIGURED")
+
+    # 4. Activate / Handoff to new station, then handoff back & delete test station
+    act_res = client.post(f"/api/fleet/{new_st['id']}/activate")
+    assert act_res.status_code == 200
+    assert act_res.json()["active_station"]["id"] == new_st["id"]
+
+    # Restore original active station before deleting test station
+    restore_res = client.post(f"/api/fleet/{orig_active['id']}/activate")
+    assert restore_res.status_code == 200
+
+    del_res = client.delete(f"/api/fleet/{new_st['id']}")
+    assert del_res.status_code == 200
