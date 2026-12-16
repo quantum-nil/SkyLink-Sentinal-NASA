@@ -86,7 +86,11 @@ def _execute_antenna_move(
     log_system_event: bool = True,
 ) -> dict:
     """Shared helper to map sky angles, command ESP32 if reachable, and log MotorEventRecord."""
-    servo_az, servo_el = sky_to_servo(az, el, cfg.az_offset_deg, cfg.el_offset_deg)
+    prev_az = _runtime_state.get("last_commanded_az")
+    backlash = float(getattr(cfg, "backlash_deg", 0.0) or 0.0)
+    servo_az, servo_el = sky_to_servo(
+        az, el, cfg.az_offset_deg, cfg.el_offset_deg, backlash_deg=backlash, prev_az=prev_az
+    )
     _runtime_state["last_commanded_az"] = round(az, 2)
     _runtime_state["last_commanded_el"] = round(el, 2)
     now_iso = utc_now_iso()
@@ -333,9 +337,24 @@ def _log_system_event(
     return event_id
 
 
-def sky_to_servo(azimuth_deg: float, elevation_deg: float, az_offset: float = 0.0, el_offset: float = 0.0) -> tuple[int, int]:
-    """Map sky azimuth (0-360) and elevation (0-90) to safe mechanical servo angles."""
-    servo_az = 10.0 + (azimuth_deg % 360.0) * (160.0 / 360.0) + az_offset
+def sky_to_servo(
+    azimuth_deg: float,
+    elevation_deg: float,
+    az_offset: float = 0.0,
+    el_offset: float = 0.0,
+    backlash_deg: float = 0.0,
+    prev_az: Optional[float] = None,
+) -> tuple[int, int]:
+    """Map sky azimuth (0-360) and elevation (0-90) to safe mechanical servo angles with optional backlash compensation."""
+    az_norm = azimuth_deg % 360.0
+    comp = 0.0
+    if backlash_deg > 0.0 and prev_az is not None:
+        delta = az_norm - (prev_az % 360.0)
+        if delta < -0.5:
+            comp = -backlash_deg
+        elif delta > 0.5:
+            comp = backlash_deg
+    servo_az = 10.0 + az_norm * (160.0 / 360.0) + az_offset + comp
     servo_el = 15.0 + max(0.0, min(90.0, elevation_deg)) * (85.0 / 90.0) + el_offset
     servo_az_clamped = int(round(max(10.0, min(170.0, servo_az))))
     servo_el_clamped = int(round(max(15.0, min(100.0, servo_el))))
@@ -620,6 +639,8 @@ def get_antenna_status(db: Session = Depends(get_db)):
                 "firmware_version": fw,
                 "calibration_az_offset": cfg.az_offset_deg,
                 "calibration_el_offset": cfg.el_offset_deg,
+                "backlash_deg": float(getattr(cfg, "backlash_deg", 0.0) or 0.0),
+                "limit_switches_verified": bool(getattr(cfg, "limit_switches_verified", False)),
                 "last_calibrated_at": cfg.last_calibrated_at,
                 "auto_tracking_enabled": cfg.auto_tracking_enabled,
                 "timestamp": now_iso,
@@ -646,6 +667,8 @@ def get_antenna_status(db: Session = Depends(get_db)):
         "firmware_version": None,
         "calibration_az_offset": cfg.az_offset_deg,
         "calibration_el_offset": cfg.el_offset_deg,
+        "backlash_deg": float(getattr(cfg, "backlash_deg", 0.0) or 0.0),
+        "limit_switches_verified": bool(getattr(cfg, "limit_switches_verified", False)),
         "last_calibrated_at": cfg.last_calibrated_at,
         "auto_tracking_enabled": cfg.auto_tracking_enabled,
         "timestamp": now_iso,
@@ -685,21 +708,43 @@ def get_antenna_history(limit: int = Query(40, ge=1, le=200), db: Session = Depe
 
 
 @app.post("/api/antenna/calibrate", dependencies=[Depends(require_control_auth)])
-def calibrate_antenna(az_offset_deg: float = Query(0.0), el_offset_deg: float = Query(0.0), db: Session = Depends(get_db)):
+def calibrate_antenna(
+    az_offset_deg: float = Query(0.0, ge=-45.0, le=45.0),
+    el_offset_deg: float = Query(0.0, ge=-45.0, le=45.0),
+    backlash_deg: float = Query(0.0, ge=0.0, le=15.0),
+    limit_switches_verified: bool = Query(False),
+    db: Session = Depends(get_db),
+):
     cfg = _get_config(db)
     cfg.az_offset_deg = round(az_offset_deg, 2)
     cfg.el_offset_deg = round(el_offset_deg, 2)
+    cfg.backlash_deg = round(backlash_deg, 2)
+    cfg.limit_switches_verified = bool(limit_switches_verified)
     cfg.last_calibrated_at = utc_now_iso()
     cfg.updated_at = utc_now_iso()
     db.commit()
     _log_system_event(
         db,
         event_type="CALIBRATION",
-        description=f"Updated mechanical calibration offsets: Az={cfg.az_offset_deg}°, El={cfg.el_offset_deg}°.",
+        description=(
+            f"Completed calibration wizard: Az={cfg.az_offset_deg}°, El={cfg.el_offset_deg}°, "
+            f"Backlash={cfg.backlash_deg}°, LimitSwitchesVerified={cfg.limit_switches_verified}."
+        ),
         data_source="USER_CONFIG",
-        input_values={"az_offset_deg": cfg.az_offset_deg, "el_offset_deg": cfg.el_offset_deg},
+        input_values={
+            "az_offset_deg": cfg.az_offset_deg,
+            "el_offset_deg": cfg.el_offset_deg,
+            "backlash_deg": cfg.backlash_deg,
+            "limit_switches_verified": cfg.limit_switches_verified,
+        },
     )
-    return {"az_offset_deg": cfg.az_offset_deg, "el_offset_deg": cfg.el_offset_deg, "last_calibrated_at": cfg.last_calibrated_at}
+    return {
+        "az_offset_deg": cfg.az_offset_deg,
+        "el_offset_deg": cfg.el_offset_deg,
+        "backlash_deg": cfg.backlash_deg,
+        "limit_switches_verified": cfg.limit_switches_verified,
+        "last_calibrated_at": cfg.last_calibrated_at,
+    }
 
 
 @app.post("/api/antenna/emergency-stop", dependencies=[Depends(require_control_auth)])
@@ -1111,6 +1156,112 @@ def get_reports_summary(db: Session = Depends(get_db)):
     }
 
 
+def _parse_iso_dt(val: Optional[str]) -> Optional[datetime]:
+    if not val:
+        return None
+    try:
+        return datetime.fromisoformat(val.replace("Z", "+00:00"))
+    except Exception:
+        return None
+
+
+def _categorize_root_cause(cause: str) -> str:
+    c = (cause or "").upper()
+    if "COMBINED" in c:
+        return "Combined"
+    if "ACTUATOR" in c or "MOTOR" in c:
+        return "Actuator"
+    if "POINTING" in c:
+        return "Pointing"
+    if "WEATHER" in c or "RAIN" in c:
+        return "Rain Fade"
+    return "Nominal"
+
+
+def _compute_sla_scorecard(db: Session) -> dict:
+    obs = db.query(ObservationRecord).all()
+    wx = db.query(WeatherEventRecord).all()
+    faults = db.query(FaultEventRecord).order_by(FaultEventRecord.id.asc()).all()
+
+    degraded = [f for f in faults if (f.cause or "").upper() not in ("NORMAL", "NOMINAL", "WAITING_FOR_TELEMETRY")]
+    total_samples = len(obs) + len(wx) + len(faults)
+
+    # Honest Link Availability % derived from recorded telemetry & fault checks
+    availability_pct: Optional[float] = None
+    if total_samples > 0:
+        availability_pct = round(max(0.0, 100.0 * (1.0 - len(degraded) / total_samples)), 2)
+
+    # MTBF (minutes) across consecutive degraded fault timestamps
+    mtbf_minutes: Optional[float] = None
+    degraded_dts = [dt for dt in (_parse_iso_dt(f.timestamp) for f in degraded) if dt is not None]
+    if len(degraded_dts) >= 2:
+        degraded_dts.sort()
+        span_min = (degraded_dts[-1] - degraded_dts[0]).total_seconds() / 60.0
+        mtbf_minutes = round(span_min / (len(degraded_dts) - 1), 2)
+
+    # MTTR (minutes) from fault timestamp -> acknowledged_at
+    mttr_samples: list[float] = []
+    post_mortems = []
+    root_cause_counts = {"Pointing": 0, "Rain Fade": 0, "Actuator": 0, "Combined": 0}
+
+    for f in reversed(degraded):
+        cat = _categorize_root_cause(f.cause)
+        if cat in root_cause_counts:
+            root_cause_counts[cat] += 1
+        t0 = _parse_iso_dt(f.timestamp)
+        t1 = _parse_iso_dt(f.acknowledged_at) if f.acknowledged else None
+        res_min = None
+        if t0 and t1 and t1 >= t0:
+            res_min = round((t1 - t0).total_seconds() / 60.0, 2)
+            mttr_samples.append(res_min)
+
+        if len(post_mortems) < 20:
+            post_mortems.append(
+                {
+                    "incident_id": f"INC-{f.id:04d}",
+                    "fault_id": f.id,
+                    "timestamp": f.timestamp,
+                    "cause": f.cause,
+                    "root_cause_category": cat,
+                    "severity": f.severity,
+                    "summary": f.explanation,
+                    "remediation": f.recommendation,
+                    "pointing_error_deg": f.pointing_error_deg,
+                    "weather_risk": f.weather_risk,
+                    "actuator_status": f.actuator_status,
+                    "acknowledged": bool(f.acknowledged),
+                    "acknowledged_at": f.acknowledged_at,
+                    "resolution_time_min": res_min,
+                    "data_source": f.data_source,
+                    "is_simulated": bool(f.is_simulated),
+                }
+            )
+
+    mttr_minutes = round(sum(mttr_samples) / len(mttr_samples), 2) if mttr_samples else None
+    acked_count = sum(1 for f in degraded if f.acknowledged)
+    ack_rate_pct = round(100.0 * acked_count / len(degraded), 1) if degraded else None
+
+    return {
+        "link_availability_pct": availability_pct,
+        "mtbf_minutes": mtbf_minutes,
+        "mttr_minutes": mttr_minutes,
+        "ack_rate_pct": ack_rate_pct,
+        "total_incidents": len(degraded),
+        "acknowledged_incidents": acked_count,
+        "total_telemetry_samples": total_samples,
+        "root_cause_breakdown": [
+            {"category": k, "count": v} for k, v in root_cause_counts.items()
+        ],
+        "post_mortems": post_mortems,
+        "generated_at": utc_now_iso(),
+    }
+
+
+@app.get("/api/reports/sla-scorecard")
+def get_sla_scorecard(db: Session = Depends(get_db)):
+    return _compute_sla_scorecard(db)
+
+
 @app.get("/api/reports/export/{table_name}")
 def export_table_csv(table_name: str, db: Session = Depends(get_db)):
     buf = io.StringIO()
@@ -1228,8 +1379,44 @@ def export_table_csv(table_name: str, db: Session = Depends(get_db)):
                     r.is_simulated,
                 ]
             )
+    elif table_name == "sla-postmortem":
+        sla = _compute_sla_scorecard(db)
+        writer.writerow(
+            [
+                "incident_id",
+                "timestamp_utc",
+                "root_cause_category",
+                "cause",
+                "severity",
+                "acknowledged",
+                "acknowledged_at_utc",
+                "resolution_time_min",
+                "summary",
+                "remediation",
+                "is_simulated",
+            ]
+        )
+        for inc in sla["post_mortems"]:
+            writer.writerow(
+                [
+                    inc["incident_id"],
+                    inc["timestamp"],
+                    inc["root_cause_category"],
+                    inc["cause"],
+                    inc["severity"],
+                    inc["acknowledged"],
+                    inc["acknowledged_at"] or "",
+                    inc["resolution_time_min"] if inc["resolution_time_min"] is not None else "",
+                    inc["summary"],
+                    inc["remediation"],
+                    inc["is_simulated"],
+                ]
+            )
     else:
-        raise HTTPException(status_code=400, detail="Invalid export table. Choose observations, weather, or faults.")
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid export table. Choose observations, weather, faults, or sla-postmortem.",
+        )
 
     buf.seek(0)
     filename = f"skylink_{table_name}_{stamp}.csv"

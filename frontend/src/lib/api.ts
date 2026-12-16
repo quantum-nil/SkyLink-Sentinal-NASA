@@ -174,6 +174,8 @@ export interface AntennaStatus {
   firmware_version: string | null;
   calibration_az_offset: number;
   calibration_el_offset: number;
+  backlash_deg: number;
+  limit_switches_verified: boolean;
   last_calibrated_at: string | null;
   auto_tracking_enabled: boolean;
   timestamp: string;
@@ -384,10 +386,18 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ az, el, bypass_horizon_check: bypassHorizonCheck }),
     }),
-  calibrateAntenna: (azOffset: number, elOffset: number) =>
-    fetchJson(`/api/antenna/calibrate?az_offset_deg=${azOffset}&el_offset_deg=${elOffset}`, {
-      method: "POST",
-    }),
+  calibrateAntenna: (
+    azOffset: number,
+    elOffset: number,
+    backlashDeg = 0,
+    limitSwitchesVerified = false
+  ) =>
+    fetchJson(
+      `/api/antenna/calibrate?az_offset_deg=${azOffset}&el_offset_deg=${elOffset}&backlash_deg=${backlashDeg}&limit_switches_verified=${limitSwitchesVerified}`,
+      {
+        method: "POST",
+      }
+    ),
   emergencyStop: () => fetchJson("/api/antenna/emergency-stop", { method: "POST" }),
   analyzeWeather: (payload: {
     rain_mm_h: number;
@@ -478,7 +488,8 @@ export const api = {
   getExportCsvUrl: (eventType = "ALL", severity = "ALL") =>
     `${API}/api/events/export?event_type=${encodeURIComponent(eventType)}&severity=${encodeURIComponent(severity)}`,
   getReportsSummary: () => fetchJson<ReportsSummary>("/api/reports/summary"),
-  getTableExportCsvUrl: (table: "observations" | "weather" | "faults") =>
+  getSlaScorecard: () => fetchJson<SlaScorecardResponse>("/api/reports/sla-scorecard"),
+  getTableExportCsvUrl: (table: "observations" | "weather" | "faults" | "sla-postmortem") =>
     `${API}/api/reports/export/${table}`,
   getConfig: () => fetchJson<StationConfig>("/api/config"),
   updateConfig: (payload: Partial<StationConfig>) =>
@@ -642,4 +653,36 @@ export interface WeatherPassScheduleResponse {
   radar: { available?: boolean; generated_utc?: string; tile_url_template?: string };
   data_source: string;
   timestamp: string;
+}
+
+export interface IncidentPostMortem {
+  incident_id: string;
+  fault_id: number;
+  timestamp: string;
+  cause: string;
+  root_cause_category: string;
+  severity: string;
+  summary: string;
+  remediation: string;
+  pointing_error_deg: number | null;
+  weather_risk: string | null;
+  actuator_status: string | null;
+  acknowledged: boolean;
+  acknowledged_at: string | null;
+  resolution_time_min: number | null;
+  data_source: string;
+  is_simulated: boolean;
+}
+
+export interface SlaScorecardResponse {
+  link_availability_pct: number | null;
+  mtbf_minutes: number | null;
+  mttr_minutes: number | null;
+  ack_rate_pct: number | null;
+  total_incidents: number;
+  acknowledged_incidents: number;
+  total_telemetry_samples: number;
+  root_cause_breakdown: Array<{ category: string; count: number }>;
+  post_mortems: IncidentPostMortem[];
+  generated_at: string;
 }

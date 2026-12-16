@@ -46,6 +46,10 @@ export default function HardwareMonitoringPage() {
   const [jogEl, setJogEl] = useState<number>(45);
   const [azOffset, setAzOffset] = useState<number>(0);
   const [elOffset, setElOffset] = useState<number>(0);
+  const [backlashDeg, setBacklashDeg] = useState<number>(0);
+  const [limitVerified, setLimitVerified] = useState<boolean>(false);
+  const [wizStep, setWizStep] = useState<1 | 2 | 3>(1);
+  const calSyncedRef = React.useRef<boolean>(false);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [gaugeMode, setGaugeMode] = useState<"2D" | "3D">("3D");
   const [error, setError] = useState<string | null>(null);
@@ -54,8 +58,13 @@ export default function HardwareMonitoringPage() {
     try {
       const [s, hist] = await Promise.all([api.getAntennaStatus(), api.getAntennaHistory(40)]);
       setStatus(s);
-      setAzOffset(s.calibration_az_offset);
-      setElOffset(s.calibration_el_offset);
+      if (!calSyncedRef.current) {
+        setAzOffset(s.calibration_az_offset);
+        setElOffset(s.calibration_el_offset);
+        setBacklashDeg(s.backlash_deg ?? 0);
+        setLimitVerified(Boolean(s.limit_switches_verified));
+        calSyncedRef.current = true;
+      }
       setHistory(
         hist.history.map((pt) => ({
           time: pt.timestamp.slice(11, 19),
@@ -92,9 +101,13 @@ export default function HardwareMonitoringPage() {
   const handleCalibrate = async (e: React.FormEvent) => {
     e.preventDefault();
     setActionMsg(null);
+    setError(null);
     try {
-      await api.calibrateAntenna(azOffset, elOffset);
-      setActionMsg(`Saved calibration offsets: Az ${azOffset}°, El ${elOffset}°`);
+      await api.calibrateAntenna(azOffset, elOffset, backlashDeg, limitVerified);
+      setActionMsg(
+        `Saved 3-step calibration to SQLite: Az ${azOffset}°, El ${elOffset}°, Backlash ${backlashDeg}°, Limits Verified: ${limitVerified ? "YES" : "NO"}`
+      );
+      calSyncedRef.current = false;
       await pollStatus();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Calibration failed");
@@ -373,14 +386,17 @@ export default function HardwareMonitoringPage() {
             </div>
           </div>
 
-          <form onSubmit={handleCalibrate} className="border-t border-white/10 pt-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-white">Calibration Status</span>
+          {/* Guided 3-Step Closed-Loop Calibration Wizard */}
+          <form onSubmit={handleCalibrate} className="border-t border-white/10 pt-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-white">
+                3-Step Closed-Loop Calibration Wizard
+              </span>
               <span className="inline-flex items-center gap-1 text-xs text-slate-400">
                 {status?.last_calibrated_at ? (
                   <>
                     <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-                    Calibrated {status.last_calibrated_at.slice(0, 19)}Z
+                    Calibrated {status.last_calibrated_at.slice(0, 19)}Z · Backlash {status.backlash_deg ?? 0}°
                   </>
                 ) : (
                   <>
@@ -390,40 +406,182 @@ export default function HardwareMonitoringPage() {
                 )}
               </span>
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label htmlFor="cal-az" className="block text-xs text-slate-400">
-                  Azimuth Offset (°)
-                </label>
-                <input
-                  id="cal-az"
-                  type="number"
-                  step="0.5"
-                  value={azOffset}
-                  onChange={(e) => setAzOffset(Number(e.target.value))}
-                  className="liquid-input mt-1 w-full px-3 py-1.5 text-sm"
-                />
-              </div>
-              <div>
-                <label htmlFor="cal-el" className="block text-xs text-slate-400">
-                  Elevation Offset (°)
-                </label>
-                <input
-                  id="cal-el"
-                  type="number"
-                  step="0.5"
-                  value={elOffset}
-                  onChange={(e) => setElOffset(Number(e.target.value))}
-                  className="liquid-input mt-1 w-full px-3 py-1.5 text-sm"
-                />
-              </div>
+
+            {/* Wizard Stepper Pills */}
+            <div className="grid grid-cols-3 gap-2 text-[11px]">
+              {[
+                { step: 1 as const, label: "1. North-Zeroing" },
+                { step: 2 as const, label: "2. Limit Switches" },
+                { step: 3 as const, label: "3. Backlash Offset" },
+              ].map((s) => (
+                <button
+                  key={s.step}
+                  type="button"
+                  onClick={() => setWizStep(s.step)}
+                  className={`rounded-lg px-2.5 py-2 font-semibold border transition-colors text-center ${
+                    wizStep === s.step
+                      ? "border-[#B8860B] bg-[#8F00FF]/35 text-white"
+                      : "border-white/15 bg-white/5 text-slate-300 hover:bg-white/10"
+                  }`}
+                >
+                  {s.label}
+                </button>
+              ))}
             </div>
-            <button
-              type="submit"
-              className="rounded-lg border border-[#B8860B]/40 bg-[#000370]/40 px-4 py-1.5 text-xs font-semibold text-[#B8860B] hover:bg-[#8F00FF]/35"
-            >
-              Save Calibration Offsets
-            </button>
+
+            {wizStep === 1 && (
+              <div className="liquid-glass-tile p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs text-slate-300">
+                    Align the dish boresight to True North (0° Az, 45° El) and trim mechanical offsets.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => handleMove(0, 45)}
+                    className="rounded-lg border border-[#B8860B]/40 bg-[#B8860B]/15 px-3 py-1 text-[11px] font-semibold text-[#FBBF24] hover:bg-[#B8860B]/30"
+                  >
+                    Command North Reference (0° / 45°)
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="cal-az" className="block text-xs text-slate-400">
+                      Azimuth Offset (°)
+                    </label>
+                    <input
+                      id="cal-az"
+                      type="number"
+                      step="0.5"
+                      value={azOffset}
+                      onChange={(e) => setAzOffset(Number(e.target.value))}
+                      className="liquid-input mt-1 w-full px-3 py-1.5 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="cal-el" className="block text-xs text-slate-400">
+                      Elevation Offset (°)
+                    </label>
+                    <input
+                      id="cal-el"
+                      type="number"
+                      step="0.5"
+                      value={elOffset}
+                      onChange={(e) => setElOffset(Number(e.target.value))}
+                      className="liquid-input mt-1 w-full px-3 py-1.5 text-sm"
+                    />
+                  </div>
+                </div>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setWizStep(2)}
+                    className="rounded-lg bg-[#8F00FF] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#8F00FF]/85"
+                  >
+                    Next: Limit Switches →
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {wizStep === 2 && (
+              <div className="liquid-glass-tile p-3.5 space-y-3">
+                <p className="text-xs text-slate-300">
+                  Verify both mechanical end-stop switches respond cleanly before enabling auto-tracking.
+                </p>
+                <div className="grid grid-cols-2 gap-2.5 text-xs">
+                  <div className="rounded-lg border border-white/10 bg-black/30 p-2.5">
+                    <div className="text-[10px] text-slate-400">Limit Switch 1 (Azimuth)</div>
+                    <div className="mt-1 font-mono font-bold text-white">
+                      {status?.limit1 === null || status?.limit1 === undefined
+                        ? "AWAITING ESP32"
+                        : status.limit1
+                        ? "TRIGGERED"
+                        : "CLEAR (READY)"}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-white/10 bg-black/30 p-2.5">
+                    <div className="text-[10px] text-slate-400">Limit Switch 2 (Elevation)</div>
+                    <div className="mt-1 font-mono font-bold text-white">
+                      {status?.limit2 === null || status?.limit2 === undefined
+                        ? "AWAITING ESP32"
+                        : status.limit2
+                        ? "TRIGGERED"
+                        : "CLEAR (READY)"}
+                    </div>
+                  </div>
+                </div>
+                <label className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={limitVerified}
+                    onChange={(e) => setLimitVerified(e.target.checked)}
+                    className="accent-[#8F00FF]"
+                  />
+                  <span>Horizon &amp; end-stop limit switches physically verified</span>
+                </label>
+                <div className="flex justify-between">
+                  <button
+                    type="button"
+                    onClick={() => setWizStep(1)}
+                    className="rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs text-slate-300 hover:bg-white/10"
+                  >
+                    ← Back
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setWizStep(3)}
+                    className="rounded-lg bg-[#8F00FF] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#8F00FF]/85"
+                  >
+                    Next: Backlash Offset →
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {wizStep === 3 && (
+              <div className="liquid-glass-tile p-3.5 space-y-3">
+                <p className="text-xs text-slate-300">
+                  Compensate for pan-tilt gear play/deadband on direction reversals (typical MG996R: 1.0°–2.5°).
+                </p>
+                <div>
+                  <div className="flex justify-between text-xs mb-1">
+                    <label htmlFor="cal-backlash" className="text-slate-300">
+                      Servo Backlash / Deadband Compensation (°)
+                    </label>
+                    <span className="font-mono font-semibold text-[#B8860B]">{backlashDeg.toFixed(1)}°</span>
+                  </div>
+                  <input
+                    id="cal-backlash"
+                    type="range"
+                    min={0}
+                    max={10}
+                    step={0.5}
+                    value={backlashDeg}
+                    onChange={(e) => setBacklashDeg(Number(e.target.value))}
+                    className="w-full accent-[#8F00FF]"
+                  />
+                </div>
+                <div className="rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-[11px] font-mono text-slate-300">
+                  Summary: Az={azOffset}° · El={elOffset}° · Backlash={backlashDeg}° · Limits=
+                  {limitVerified ? "VERIFIED" : "UNVERIFIED"}
+                </div>
+                <div className="flex justify-between items-center">
+                  <button
+                    type="button"
+                    onClick={() => setWizStep(2)}
+                    className="rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs text-slate-300 hover:bg-white/10"
+                  >
+                    ← Back
+                  </button>
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-gradient-to-r from-[#8F00FF] to-[#B8860B] px-4 py-1.5 text-xs font-bold text-white hover:opacity-90"
+                  >
+                    Complete &amp; Save Calibration to SQLite
+                  </button>
+                </div>
+              </div>
+            )}
           </form>
         </section>
       </div>

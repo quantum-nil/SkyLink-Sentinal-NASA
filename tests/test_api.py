@@ -270,3 +270,42 @@ def test_weather_aware_pass_scheduler_and_handoff_alerts():
         assert p["weather_score"] in ("GREEN", "AMBER", "RED")
         assert "attenuation_db" in p
         assert "advice" in p
+
+
+def test_calibration_wizard_and_backlash_compensation():
+    res = client.post(
+        "/api/antenna/calibrate?az_offset_deg=2.5&el_offset_deg=-1.0&backlash_deg=1.5&limit_switches_verified=true"
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["az_offset_deg"] == 2.5
+    assert body["el_offset_deg"] == -1.0
+    assert body["backlash_deg"] == 1.5
+    assert body["limit_switches_verified"] is True
+
+    st = client.get("/api/antenna/status").json()
+    assert st["calibration_az_offset"] == 2.5
+    assert st["calibration_el_offset"] == -1.0
+    assert st["backlash_deg"] == 1.5
+    assert st["limit_switches_verified"] is True
+
+    # Reset calibration back to clean defaults
+    reset_res = client.post(
+        "/api/antenna/calibrate?az_offset_deg=0.0&el_offset_deg=0.0&backlash_deg=0.0&limit_switches_verified=false"
+    )
+    assert reset_res.status_code == 200
+
+
+def test_sla_scorecard_and_postmortem_export():
+    sla_res = client.get("/api/reports/sla-scorecard")
+    assert sla_res.status_code == 200
+    sla = sla_res.json()
+    assert "link_availability_pct" in sla
+    assert "mtbf_minutes" in sla
+    assert "mttr_minutes" in sla
+    assert "root_cause_breakdown" in sla
+    assert isinstance(sla["post_mortems"], list)
+
+    csv_res = client.get("/api/reports/export/sla-postmortem")
+    assert csv_res.status_code == 200
+    assert "incident_id,timestamp_utc,root_cause_category" in csv_res.text

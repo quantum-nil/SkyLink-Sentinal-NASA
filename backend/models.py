@@ -85,6 +85,8 @@ class AntennaStatusResponse(BaseModel):
     firmware_version: Optional[str] = None
     calibration_az_offset: float
     calibration_el_offset: float
+    backlash_deg: float = 0.0
+    limit_switches_verified: bool = False
     last_calibrated_at: Optional[str] = None
     auto_tracking_enabled: bool
     timestamp: str

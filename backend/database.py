@@ -141,6 +141,8 @@ class StationConfigRecord(Base):
     esp32_ip = Column(String(64), default="")
     az_offset_deg = Column(Float, default=0.0)
     el_offset_deg = Column(Float, default=0.0)
+    backlash_deg = Column(Float, default=0.0)
+    limit_switches_verified = Column(Boolean, default=False)
     last_calibrated_at = Column(String(64), nullable=True)
     default_frequency_ghz = Column(Float, default=2.2)
     default_link_margin_db = Column(Float, default=12.0)
@@ -167,6 +169,21 @@ class GroundStationRecord(Base):
 
 def init_db():
     Base.metadata.create_all(bind=engine)
+    # Safe additive column migrations for existing SQLite databases
+    if DATABASE_URL.startswith("sqlite"):
+        with engine.begin() as conn:
+            cols = {
+                row[1]
+                for row in conn.exec_driver_sql("PRAGMA table_info(station_config)").fetchall()
+            }
+            if "backlash_deg" not in cols:
+                conn.exec_driver_sql(
+                    "ALTER TABLE station_config ADD COLUMN backlash_deg FLOAT DEFAULT 0.0"
+                )
+            if "limit_switches_verified" not in cols:
+                conn.exec_driver_sql(
+                    "ALTER TABLE station_config ADD COLUMN limit_switches_verified BOOLEAN DEFAULT 0"
+                )
     db = SessionLocal()
     try:
         cfg = db.query(StationConfigRecord).filter(StationConfigRecord.id == 1).first()
