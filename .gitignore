@@ -14,6 +14,14 @@ frontend/out/
 frontend/build/
 .next/
 
+# Desktop Packaging Artifacts
+desktop/build/
+desktop/dist/
+desktop/*.spec
+dist/
+build/
+*.exe
+
 # Environment variables
 .env
 .env.local

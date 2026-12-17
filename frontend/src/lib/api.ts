@@ -1,4 +1,5 @@
-const API = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
+const rawApi = process.env.NEXT_PUBLIC_API_URL;
+const API = rawApi !== undefined ? rawApi : "http://127.0.0.1:8000";
 const DEFAULT_CONTROL_KEY = process.env.NEXT_PUBLIC_CONTROL_API_KEY || "";
 
 export function getControlApiKey(): string {
@@ -369,7 +370,14 @@ export const api = {
       sdr: Record<string, unknown>;
       timestamp: string;
     }>("/api/hardware/sensors"),
-  getWsTelemetryUrl: () => API.replace(/^http/, "ws") + "/ws/telemetry",
+  getWsTelemetryUrl: () => {
+    if (!API) {
+      const origin =
+        typeof window !== "undefined" ? window.location.origin : "http://127.0.0.1:8000";
+      return origin.replace(/^http/, "ws") + "/ws/telemetry";
+    }
+    return API.replace(/^http/, "ws") + "/ws/telemetry";
+  },
   getPasses: (noradId: number, hours = 24, forceRefresh = false, minEl = 5) =>
     fetchJson<PassesResponse>(
       `/api/passes/${noradId}?hours=${hours}&min_el=${minEl}&force_refresh=${forceRefresh}`
