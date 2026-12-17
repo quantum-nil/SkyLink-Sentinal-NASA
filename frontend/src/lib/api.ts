@@ -504,6 +504,24 @@ export const api = {
     `${API}/api/events/export?event_type=${encodeURIComponent(eventType)}&severity=${encodeURIComponent(severity)}`,
   getReportsSummary: () => fetchJson<ReportsSummary>("/api/reports/summary"),
   getSlaScorecard: () => fetchJson<SlaScorecardResponse>("/api/reports/sla-scorecard"),
+  getRoiReport: (params?: {
+    commercialPassCostUsd?: number;
+    dataLossCostUsd?: number;
+    kitCapexUsd?: number;
+    projectedPassesPerMonth?: number;
+  }) => {
+    const q = new URLSearchParams();
+    if (params?.commercialPassCostUsd !== undefined)
+      q.set("commercial_pass_cost_usd", String(params.commercialPassCostUsd));
+    if (params?.dataLossCostUsd !== undefined)
+      q.set("data_loss_cost_usd", String(params.dataLossCostUsd));
+    if (params?.kitCapexUsd !== undefined)
+      q.set("kit_capex_usd", String(params.kitCapexUsd));
+    if (params?.projectedPassesPerMonth !== undefined)
+      q.set("projected_passes_per_month", String(params.projectedPassesPerMonth));
+    const qs = q.toString();
+    return fetchJson<RoiReportResponse>(`/api/reports/roi${qs ? `?${qs}` : ""}`);
+  },
   getTableExportCsvUrl: (table: "observations" | "weather" | "faults" | "sla-postmortem") =>
     `${API}/api/reports/export/${table}`,
   getConfig: () => fetchJson<StationConfig>("/api/config"),
@@ -704,5 +722,30 @@ export interface SlaScorecardResponse {
   total_telemetry_samples: number;
   root_cause_breakdown: Array<{ category: string; count: number }>;
   post_mortems: IncidentPostMortem[];
+  generated_at: string;
+}
+
+export interface RoiReportResponse {
+  inputs: {
+    commercial_pass_cost_usd: number;
+    data_loss_cost_usd: number;
+    kit_capex_usd: number;
+    projected_passes_per_month: number;
+  };
+  recorded_counts: {
+    handoffs_executed: number;
+    faults_resolved: number;
+    high_risk_weather_alerts: number;
+    observations_logged: number;
+    saved_passes_recorded: number;
+  };
+  gsaas_savings_usd: number;
+  data_value_protected_usd: number;
+  total_realized_value_usd: number;
+  annual_projected_gsaas_savings_usd: number;
+  payback_passes_needed: number;
+  roi_pct: number;
+  projected_annual_roi_pct: number;
+  methodology: string;
   generated_at: string;
 }

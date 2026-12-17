@@ -74,4 +74,48 @@ describe("SkyLink frontend API client", () => {
 
     await assert.rejects(() => api.verifyAuth("bad"), /Unauthorized/);
   });
+
+  it("serializes ROI calculator query parameters", async () => {
+    let capturedUrl = "";
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      capturedUrl = String(input);
+      return new Response(
+        JSON.stringify({
+          inputs: {
+            commercial_pass_cost_usd: 120,
+            data_loss_cost_usd: 400,
+            kit_capex_usd: 80,
+            projected_passes_per_month: 25,
+          },
+          recorded_counts: {
+            handoffs_executed: 1,
+            faults_resolved: 2,
+            high_risk_weather_alerts: 1,
+            observations_logged: 10,
+            saved_passes_recorded: 3,
+          },
+          gsaas_savings_usd: 360,
+          data_value_protected_usd: 1600,
+          total_realized_value_usd: 1960,
+          annual_projected_gsaas_savings_usd: 36000,
+          payback_passes_needed: 0.36,
+          roi_pct: 2350,
+          projected_annual_roi_pct: 44900,
+          methodology: "test",
+          generated_at: "2026-12-17T00:00:00Z",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }) as typeof fetch;
+
+    const roi = await api.getRoiReport({
+      commercialPassCostUsd: 120,
+      dataLossCostUsd: 400,
+      kitCapexUsd: 80,
+      projectedPassesPerMonth: 25,
+    });
+    assert.match(capturedUrl, /commercial_pass_cost_usd=120/);
+    assert.match(capturedUrl, /projected_passes_per_month=25/);
+    assert.equal(roi.total_realized_value_usd, 1960);
+  });
 });

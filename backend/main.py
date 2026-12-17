@@ -1379,6 +1379,78 @@ def get_sla_scorecard(db: Session = Depends(get_db)):
     return _compute_sla_scorecard(db)
 
 
+@app.get("/api/reports/roi")
+def get_reports_roi(
+    commercial_pass_cost_usd: float = Query(75.0, ge=1.0, le=5000.0),
+    data_loss_cost_usd: float = Query(250.0, ge=0.0, le=50000.0),
+    kit_capex_usd: float = Query(60.0, ge=1.0, le=10000.0),
+    projected_passes_per_month: int = Query(30, ge=1, le=500),
+    db: Session = Depends(get_db),
+):
+    handoffs_executed = (
+        db.query(SystemEventRecord)
+        .filter(SystemEventRecord.event_type.in_(["STATION_HANDOFF", "AUTO_FAILOVER"]))
+        .count()
+    )
+    faults_resolved = (
+        db.query(FaultEventRecord)
+        .filter(
+            FaultEventRecord.acknowledged.is_(True),
+            ~FaultEventRecord.cause.in_(["NORMAL", "NOMINAL", "WAITING_FOR_TELEMETRY"]),
+        )
+        .count()
+    )
+    high_risk_weather_alerts = (
+        db.query(WeatherEventRecord).filter(WeatherEventRecord.risk == "HIGH").count()
+    )
+    observations_logged = db.query(ObservationRecord).count()
+
+    saved_passes_recorded = handoffs_executed + faults_resolved
+    gsaas_savings_usd = round(saved_passes_recorded * commercial_pass_cost_usd, 2)
+    data_value_protected_usd = round(
+        (handoffs_executed + faults_resolved + high_risk_weather_alerts) * data_loss_cost_usd,
+        2,
+    )
+    total_realized_value_usd = round(gsaas_savings_usd + data_value_protected_usd, 2)
+    annual_projected_gsaas_savings_usd = round(
+        projected_passes_per_month * 12 * commercial_pass_cost_usd, 2
+    )
+    value_per_saved_pass = max(1.0, commercial_pass_cost_usd + data_loss_cost_usd * 0.25)
+    payback_passes_needed = round(kit_capex_usd / value_per_saved_pass, 2)
+    roi_pct = round(((total_realized_value_usd - kit_capex_usd) / kit_capex_usd) * 100.0, 1)
+    projected_annual_roi_pct = round(
+        ((annual_projected_gsaas_savings_usd - kit_capex_usd) / kit_capex_usd) * 100.0, 1
+    )
+
+    return {
+        "inputs": {
+            "commercial_pass_cost_usd": commercial_pass_cost_usd,
+            "data_loss_cost_usd": data_loss_cost_usd,
+            "kit_capex_usd": kit_capex_usd,
+            "projected_passes_per_month": projected_passes_per_month,
+        },
+        "recorded_counts": {
+            "handoffs_executed": handoffs_executed,
+            "faults_resolved": faults_resolved,
+            "high_risk_weather_alerts": high_risk_weather_alerts,
+            "observations_logged": observations_logged,
+            "saved_passes_recorded": saved_passes_recorded,
+        },
+        "gsaas_savings_usd": gsaas_savings_usd,
+        "data_value_protected_usd": data_value_protected_usd,
+        "total_realized_value_usd": total_realized_value_usd,
+        "annual_projected_gsaas_savings_usd": annual_projected_gsaas_savings_usd,
+        "payback_passes_needed": payback_passes_needed,
+        "roi_pct": roi_pct,
+        "projected_annual_roi_pct": projected_annual_roi_pct,
+        "methodology": (
+            "Combines persisted SQLite handoffs, resolved faults, and high-risk rain-fade alerts "
+            "with configurable commercial GSaaS pass rates and kit CapEx."
+        ),
+        "generated_at": utc_now_iso(),
+    }
+
+
 @app.get("/api/reports/export/{table_name}")
 def export_table_csv(table_name: str, db: Session = Depends(get_db)):
     buf = io.StringIO()

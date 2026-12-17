@@ -11,6 +11,7 @@ import {
   Activity,
   CheckCircle2,
   AlertTriangle,
+  DollarSign,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -21,11 +22,16 @@ import {
   CartesianGrid,
   Tooltip,
 } from "recharts";
-import { api, ReportsSummary, SlaScorecardResponse } from "@/lib/api";
+import { api, ReportsSummary, RoiReportResponse, SlaScorecardResponse } from "@/lib/api";
 
 export default function ReportsPage() {
   const [summary, setSummary] = useState<ReportsSummary | null>(null);
   const [sla, setSla] = useState<SlaScorecardResponse | null>(null);
+  const [roi, setRoi] = useState<RoiReportResponse | null>(null);
+  const [passCostUsd, setPassCostUsd] = useState<number>(75);
+  const [dataLossUsd, setDataLossUsd] = useState<number>(250);
+  const [kitCapexUsd, setKitCapexUsd] = useState<number>(60);
+  const [monthlyPasses, setMonthlyPasses] = useState<number>(30);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -33,18 +39,25 @@ export default function ReportsPage() {
     setLoading(true);
     setError(null);
     try {
-      const [repRes, slaRes] = await Promise.all([
+      const [repRes, slaRes, roiRes] = await Promise.all([
         api.getReportsSummary(),
         api.getSlaScorecard(),
+        api.getRoiReport({
+          commercialPassCostUsd: passCostUsd,
+          dataLossCostUsd: dataLossUsd,
+          kitCapexUsd,
+          projectedPassesPerMonth: monthlyPasses,
+        }),
       ]);
       setSummary(repRes);
       setSla(slaRes);
+      setRoi(roiRes);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load SLA reports");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [passCostUsd, dataLossUsd, kitCapexUsd, monthlyPasses]);
 
   useEffect(() => {
     let cancelled = false;
@@ -212,6 +225,118 @@ export default function ReportsPage() {
             ))}
           </div>
         )}
+      </section>
+
+      {/* Business Pitchathon ROI & Cost-Savings Calculator */}
+      <section className="rounded-xl liquid-glass p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-semibold text-white flex items-center gap-2">
+            <DollarSign className="h-5 w-5 text-emerald-400" aria-hidden="true" />
+            Pass-Loss ROI &amp; Cost-Savings Calculator
+          </h2>
+          <span className="text-[11px] text-slate-400">
+            Grounded in persisted SQLite handoffs, resolved faults &amp; rain-fade alerts
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div>
+            <label htmlFor="roi-pass-cost" className="block text-[11px] text-slate-300">
+              GSaaS Pass Cost ($)
+            </label>
+            <input
+              id="roi-pass-cost"
+              type="number"
+              min={1}
+              max={5000}
+              value={passCostUsd}
+              onChange={(e) => setPassCostUsd(Math.max(1, Number(e.target.value) || 75))}
+              className="liquid-input mt-1 w-full px-3 py-1.5 text-xs"
+            />
+          </div>
+          <div>
+            <label htmlFor="roi-data-loss" className="block text-[11px] text-slate-300">
+              Data Value at Risk ($/pass)
+            </label>
+            <input
+              id="roi-data-loss"
+              type="number"
+              min={0}
+              max={50000}
+              value={dataLossUsd}
+              onChange={(e) => setDataLossUsd(Math.max(0, Number(e.target.value) || 0))}
+              className="liquid-input mt-1 w-full px-3 py-1.5 text-xs"
+            />
+          </div>
+          <div>
+            <label htmlFor="roi-capex" className="block text-[11px] text-slate-300">
+              Retrofit Kit CapEx ($)
+            </label>
+            <input
+              id="roi-capex"
+              type="number"
+              min={1}
+              max={10000}
+              value={kitCapexUsd}
+              onChange={(e) => setKitCapexUsd(Math.max(1, Number(e.target.value) || 60))}
+              className="liquid-input mt-1 w-full px-3 py-1.5 text-xs"
+            />
+          </div>
+          <div>
+            <label htmlFor="roi-monthly" className="block text-[11px] text-slate-300">
+              Passes / Month
+            </label>
+            <input
+              id="roi-monthly"
+              type="number"
+              min={1}
+              max={500}
+              value={monthlyPasses}
+              onChange={(e) => setMonthlyPasses(Math.max(1, Number(e.target.value) || 30))}
+              className="liquid-input mt-1 w-full px-3 py-1.5 text-xs"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+          <div className="liquid-glass-tile p-4">
+            <div className="text-xs text-slate-400">Realized Value Protected</div>
+            <div className="mt-1 text-2xl font-bold font-mono text-emerald-300">
+              ${roi ? roi.total_realized_value_usd.toLocaleString() : "--"}
+            </div>
+            <div className="text-[11px] text-slate-400 mt-0.5">
+              {roi?.recorded_counts.saved_passes_recorded ?? 0} saved passes ·{" "}
+              {roi?.recorded_counts.high_risk_weather_alerts ?? 0} high-rain alerts
+            </div>
+          </div>
+          <div className="liquid-glass-tile p-4">
+            <div className="text-xs text-slate-400">Projected Annual GSaaS Savings</div>
+            <div className="mt-1 text-2xl font-bold font-mono text-[#FBBF24]">
+              ${roi ? roi.annual_projected_gsaas_savings_usd.toLocaleString() : "--"}
+            </div>
+            <div className="text-[11px] text-slate-400 mt-0.5">
+              vs. commercial GSaaS @ ${passCostUsd}/pass
+            </div>
+          </div>
+          <div className="liquid-glass-tile p-4">
+            <div className="text-xs text-slate-400">Kit Payback Period</div>
+            <div className="mt-1 text-2xl font-bold font-mono text-white">
+              {roi ? `${roi.payback_passes_needed.toFixed(1)} passes` : "--"}
+            </div>
+            <div className="text-[11px] text-slate-400 mt-0.5">
+              CapEx ${kitCapexUsd} break-even
+            </div>
+          </div>
+          <div className="liquid-glass-tile p-4">
+            <div className="text-xs text-slate-400">Projected Annual ROI</div>
+            <div className="mt-1 text-2xl font-bold font-mono text-emerald-300">
+              {roi ? `${roi.projected_annual_roi_pct.toLocaleString()}%` : "--"}
+            </div>
+            <div className="text-[11px] text-slate-400 mt-0.5">
+              Realized ROI: {roi ? `${roi.roi_pct}%` : "--"}
+            </div>
+          </div>
+        </div>
       </section>
 
       {/* Automated Incident Post-Mortems */}

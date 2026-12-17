@@ -392,3 +392,15 @@ def test_auth_verify_and_rbac_roles(monkeypatch):
     adm = client.post("/api/auth/verify", headers={"X-API-Key": "admin-secret-999"})
     assert adm.status_code == 200
     assert adm.json()["role"] == "admin"
+
+
+def test_roi_calculator_uses_persisted_events():
+    res = client.get(
+        "/api/reports/roi?commercial_pass_cost_usd=100&data_loss_cost_usd=300&kit_capex_usd=50&projected_passes_per_month=20"
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert data["inputs"]["commercial_pass_cost_usd"] == 100.0
+    assert data["annual_projected_gsaas_savings_usd"] == 24000.0
+    assert data["payback_passes_needed"] > 0
+    assert "recorded_counts" in data
