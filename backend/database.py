@@ -147,6 +147,7 @@ class StationConfigRecord(Base):
     default_frequency_ghz = Column(Float, default=2.2)
     default_link_margin_db = Column(Float, default=12.0)
     auto_tracking_enabled = Column(Boolean, default=True)
+    alert_webhook_url = Column(String(512), default="")
     updated_at = Column(String(64), nullable=False)
 
 
@@ -183,6 +184,10 @@ def init_db():
             if "limit_switches_verified" not in cols:
                 conn.exec_driver_sql(
                     "ALTER TABLE station_config ADD COLUMN limit_switches_verified BOOLEAN DEFAULT 0"
+                )
+            if "alert_webhook_url" not in cols:
+                conn.exec_driver_sql(
+                    "ALTER TABLE station_config ADD COLUMN alert_webhook_url VARCHAR(512) DEFAULT ''"
                 )
     db = SessionLocal()
     try:

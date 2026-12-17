@@ -23,6 +23,7 @@ export default function SettingsPage() {
   const [freq, setFreq] = useState("2.2");
   const [margin, setMargin] = useState("12");
   const [autoTrack, setAutoTrack] = useState(true);
+  const [webhookUrl, setWebhookUrl] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [authEnforced, setAuthEnforced] = useState(false);
 
@@ -47,6 +48,7 @@ export default function SettingsPage() {
         setFreq(String(cfg.default_frequency_ghz));
         setMargin(String(cfg.default_link_margin_db));
         setAutoTrack(cfg.auto_tracking_enabled);
+        setWebhookUrl(cfg.alert_webhook_url || "");
         setApiKey(getControlApiKey());
         setAuthEnforced(auth.control_auth_enforced);
       })
@@ -83,6 +85,7 @@ export default function SettingsPage() {
         default_frequency_ghz: parseFloat(freq),
         default_link_margin_db: parseFloat(margin),
         auto_tracking_enabled: autoTrack,
+        alert_webhook_url: webhookUrl.trim(),
       });
       setConfig(updated);
       setMsg("Station configuration and preferences saved.");
@@ -90,6 +93,23 @@ export default function SettingsPage() {
       setErr(e instanceof Error ? e.message : "Failed to save configuration");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleTestWebhook = async () => {
+    setMsg(null);
+    setErr(null);
+    try {
+      const res = await api.sendTestAlert();
+      if (!res.webhook_configured) {
+        setMsg(`Test alert logged (${res.event_id}). Save a Webhook URL to test external delivery.`);
+      } else if (res.webhook_delivered) {
+        setMsg(`Webhook delivered (HTTP ${res.webhook_status_code}) — Event ${res.event_id}.`);
+      } else {
+        setErr(`Alert logged (${res.event_id}), but webhook failed: ${res.webhook_error}`);
+      }
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Failed to dispatch test alert");
     }
   };
 
@@ -309,6 +329,28 @@ export default function SettingsPage() {
                 className="h-4 w-4 accent-[#B8860B]"
               />
             </label>
+            <div className="pt-2 border-t border-white/10 space-y-2">
+              <label htmlFor="st-webhook" className="block text-xs text-slate-300">
+                Outbound Webhook URL (Slack / Discord / HTTP)
+              </label>
+              <div className="flex gap-2">
+                <input
+                  id="st-webhook"
+                  type="url"
+                  placeholder="https://hooks.slack.com/services/..."
+                  value={webhookUrl}
+                  onChange={(e) => setWebhookUrl(e.target.value)}
+                  className="liquid-input flex-1 px-3 py-1.5 text-xs placeholder:text-slate-400"
+                />
+                <button
+                  type="button"
+                  onClick={handleTestWebhook}
+                  className="rounded-lg border border-[#B8860B]/40 bg-[#000370]/40 px-3 py-1.5 text-xs font-semibold text-[#B8860B] hover:bg-[#8F00FF]/30 shrink-0"
+                >
+                  Test Alert
+                </button>
+              </div>
+            </div>
           </section>
 
           <section className="rounded-xl liquid-glass p-5 space-y-3">

@@ -292,6 +292,7 @@ export interface StationConfig {
   default_frequency_ghz: number;
   default_link_margin_db: number;
   auto_tracking_enabled: boolean;
+  alert_webhook_url?: string;
   updated_at: string;
 }
 
@@ -535,6 +536,38 @@ export const api = {
       "/api/system/reset-logs",
       { method: "POST" }
     ),
+  sendTestAlert: () =>
+    fetchJson<{
+      event_id: string;
+      alert_type: string;
+      severity: string;
+      title: string;
+      message: string;
+      webhook_configured: boolean;
+      webhook_delivered: boolean;
+      webhook_status_code: number | null;
+      webhook_error: string | null;
+    }>("/api/alerts/test", { method: "POST" }),
+  evaluatePreAosAlerts: (noradId?: number, hoursAhead = 24, frequencyGhz?: number) => {
+    const params = new URLSearchParams({ hours_ahead: String(hoursAhead) });
+    if (noradId !== undefined) params.set("norad_id", String(noradId));
+    if (frequencyGhz !== undefined) params.set("frequency_ghz", String(frequencyGhz));
+    return fetchJson<{
+      norad_id: number;
+      satellite: string;
+      alerts_dispatched: number;
+      dispatched: Array<{
+        event_id: string;
+        alert_type: string;
+        severity: string;
+        title: string;
+        message: string;
+        webhook_configured: boolean;
+        webhook_delivered: boolean;
+      }>;
+      timestamp: string;
+    }>(`/api/alerts/evaluate-pre-aos?${params.toString()}`, { method: "POST" });
+  },
   getFleet: () => fetchJson<{ stations: GroundStation[]; count: number }>("/api/fleet"),
   createFleetStation: (payload: GroundStationCreate) =>
     fetchJson<GroundStation>("/api/fleet", {

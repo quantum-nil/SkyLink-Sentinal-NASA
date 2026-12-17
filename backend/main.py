@@ -1633,6 +1633,7 @@ def get_config(db: Session = Depends(get_db)):
         "default_frequency_ghz": cfg.default_frequency_ghz,
         "default_link_margin_db": cfg.default_link_margin_db,
         "auto_tracking_enabled": cfg.auto_tracking_enabled,
+        "alert_webhook_url": getattr(cfg, "alert_webhook_url", "") or "",
         "updated_at": cfg.updated_at,
     }
 
@@ -1640,7 +1641,16 @@ def get_config(db: Session = Depends(get_db)):
 @app.put("/api/config", dependencies=[Depends(require_control_auth)])
 def update_config(req: StationConfigUpdate, db: Session = Depends(get_db)):
     cfg = _get_config(db)
-    for field, value in req.model_dump(exclude_unset=True).items():
+    updates = req.model_dump(exclude_unset=True)
+    if "alert_webhook_url" in updates:
+        raw_hook = (updates["alert_webhook_url"] or "").strip()
+        if raw_hook and not (raw_hook.startswith("http://") or raw_hook.startswith("https://")):
+            raise HTTPException(
+                status_code=400,
+                detail="alert_webhook_url must start with http:// or https:// (or be blank).",
+            )
+        updates["alert_webhook_url"] = raw_hook
+    for field, value in updates.items():
         setattr(cfg, field, value)
     cfg.updated_at = utc_now_iso()
     db.commit()
@@ -1649,9 +1659,142 @@ def update_config(req: StationConfigUpdate, db: Session = Depends(get_db)):
         event_type="SYSTEM",
         description="Updated ground station configuration.",
         data_source="USER_CONFIG",
-        output_values=req.model_dump(exclude_unset=True),
+        output_values=updates,
     )
     return get_config(db)
+
+
+def _dispatch_mission_alert(
+    db: Session,
+    cfg: StationConfigRecord,
+    alert_type: str,
+    severity: str,
+    title: str,
+    message: str,
+    details: Optional[dict] = None,
+) -> dict:
+    """Persist a MISSION_ALERT audit event and optionally post JSON webhook to Slack/Discord/HTTP."""
+    webhook_url = (getattr(cfg, "alert_webhook_url", "") or "").strip()
+    webhook_configured = bool(webhook_url)
+    webhook_delivered = False
+    webhook_status_code = None
+    webhook_error = None
+
+    if webhook_configured:
+        payload = {
+            "text": f"[SkyLink Sentinel] {title}: {message}",
+            "event": alert_type,
+            "severity": severity,
+            "station": cfg.station_name,
+            "details": details or {},
+            "timestamp": utc_now_iso(),
+        }
+        try:
+            resp = requests.post(webhook_url, json=payload, timeout=3.0)
+            webhook_status_code = resp.status_code
+            webhook_delivered = 200 <= resp.status_code < 300
+            if not webhook_delivered:
+                webhook_error = f"HTTP {resp.status_code}"
+        except Exception as exc:
+            webhook_error = str(exc)
+
+    event_id = _log_system_event(
+        db,
+        event_type="MISSION_ALERT",
+        severity=severity,
+        diagnosis=alert_type,
+        description=f"{title}: {message}",
+        data_source="WEBHOOK_DISPATCHER" if webhook_configured else "ALERT_ENGINE",
+        output_values={
+            **(details or {}),
+            "webhook_configured": webhook_configured,
+            "webhook_delivered": webhook_delivered,
+            "webhook_status_code": webhook_status_code,
+            "webhook_error": webhook_error,
+        },
+    )
+    return {
+        "event_id": event_id,
+        "alert_type": alert_type,
+        "severity": severity,
+        "title": title,
+        "message": message,
+        "webhook_configured": webhook_configured,
+        "webhook_delivered": webhook_delivered,
+        "webhook_status_code": webhook_status_code,
+        "webhook_error": webhook_error,
+    }
+
+
+@app.post("/api/alerts/test", dependencies=[Depends(require_control_auth)])
+def send_test_alert(db: Session = Depends(get_db)):
+    cfg = _get_config(db)
+    return _dispatch_mission_alert(
+        db,
+        cfg,
+        alert_type="TEST_ALERT",
+        severity="INFO",
+        title="Test Mission Alert",
+        message=f"Webhook connectivity check from {cfg.station_name}.",
+        details={"station_lat": cfg.latitude, "station_lon": cfg.longitude},
+    )
+
+
+@app.post("/api/alerts/evaluate-pre-aos", dependencies=[Depends(require_control_auth)])
+def evaluate_pre_aos_alerts(
+    norad_id: Optional[int] = Query(None),
+    hours_ahead: int = Query(24, ge=6, le=72),
+    frequency_ghz: Optional[float] = Query(None, gt=0.1, le=100.0),
+    db: Session = Depends(get_db),
+):
+    cfg = _get_config(db)
+    target_norad = norad_id or _runtime_state["active_norad_id"]
+    freq = frequency_ghz if frequency_ghz is not None else cfg.default_frequency_ghz
+    sched = get_weather_aware_pass_schedule(
+        norad_id=target_norad,
+        hours_ahead=hours_ahead,
+        min_elevation_deg=5.0,
+        frequency_ghz=freq,
+        link_margin_db=cfg.default_link_margin_db,
+        db=db,
+    )
+
+    dispatched = []
+    for al in sched.get("alerts", []):
+        if al.get("score_band") == "RED":
+            dispatched.append(
+                _dispatch_mission_alert(
+                    db,
+                    cfg,
+                    alert_type="PRE_AOS_RAIN_FADE",
+                    severity="HIGH",
+                    title=f"RED Pass Alert ({sched['satellite']})",
+                    message=al["advice"],
+                    details={"pass_id": al["pass_id"], "attenuation_db": al["attenuation_db"]},
+                )
+            )
+
+    ai = run_predictive_maintenance(db)
+    if ai.get("status") == "TRAINED" and ai.get("latest_is_anomaly"):
+        dispatched.append(
+            _dispatch_mission_alert(
+                db,
+                cfg,
+                alert_type="PREDICTIVE_DRIFT_ANOMALY",
+                severity="WARNING",
+                title="Predictive Maintenance Anomaly",
+                message=ai["maintenance_recommendation"],
+                details={"anomaly_score": ai.get("latest_anomaly_score")},
+            )
+        )
+
+    return {
+        "norad_id": target_norad,
+        "satellite": sched.get("satellite"),
+        "alerts_dispatched": len(dispatched),
+        "dispatched": dispatched,
+        "timestamp": utc_now_iso(),
+    }
 
 
 @app.post("/api/system/reset-logs", dependencies=[Depends(require_admin_auth)])

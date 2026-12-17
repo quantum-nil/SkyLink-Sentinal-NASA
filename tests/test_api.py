@@ -404,3 +404,22 @@ def test_roi_calculator_uses_persisted_events():
     assert data["annual_projected_gsaas_savings_usd"] == 24000.0
     assert data["payback_passes_needed"] > 0
     assert "recorded_counts" in data
+
+
+def test_mission_alerts_and_webhook_validation():
+    bad = client.put("/api/config", json={"alert_webhook_url": "ftp://invalid.local/hook"})
+    assert bad.status_code == 400
+
+    ok_cfg = client.put("/api/config", json={"alert_webhook_url": ""})
+    assert ok_cfg.status_code == 200
+    assert ok_cfg.json()["alert_webhook_url"] == ""
+
+    test_alert = client.post("/api/alerts/test")
+    assert test_alert.status_code == 200
+    assert test_alert.json()["alert_type"] == "TEST_ALERT"
+    assert test_alert.json()["webhook_configured"] is False
+
+    pre_aos = client.post("/api/alerts/evaluate-pre-aos?norad_id=25544&hours_ahead=24&frequency_ghz=14.2")
+    assert pre_aos.status_code == 200
+    assert pre_aos.json()["norad_id"] == 25544
+    assert isinstance(pre_aos.json()["dispatched"], list)

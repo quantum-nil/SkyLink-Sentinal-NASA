@@ -52,6 +52,7 @@ export default function PassPlannerPage() {
   const [schedule, setSchedule] = useState<WeatherPassScheduleResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [handoffBusyId, setHandoffBusyId] = useState<number | null>(null);
+  const [dispatchingAlerts, setDispatchingAlerts] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
@@ -156,6 +157,24 @@ export default function PassPlannerPage() {
       setError(err instanceof Error ? err.message : "Failed to handoff station");
     } finally {
       setHandoffBusyId(null);
+    }
+  };
+
+  const handleDispatchPreAosAlerts = async () => {
+    setDispatchingAlerts(true);
+    setError(null);
+    setStatusMsg(null);
+    try {
+      const res = await api.evaluatePreAosAlerts(noradId, hours, frequencyGhz);
+      setStatusMsg(
+        res.alerts_dispatched > 0
+          ? `Dispatched ${res.alerts_dispatched} Pre-AOS mission alert(s) to Operations Log & configured webhook.`
+          : "No RED passes or drift anomalies require external alerting right now."
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to dispatch Pre-AOS alerts");
+    } finally {
+      setDispatchingAlerts(false);
     }
   };
 
@@ -327,9 +346,19 @@ export default function PassPlannerPage() {
       {/* Advance Handoff & Rain Fade Alerts */}
       {schedule && schedule.alerts.length > 0 ? (
         <section className="rounded-xl liquid-glass p-4 border-amber-400/40 space-y-2.5">
-          <div className="flex items-center gap-2 text-sm font-bold text-amber-300">
-            <ShieldAlert className="h-4 w-4" />
-            Advance Pre-AOS Weather &amp; Handoff Alerts ({schedule.alerts.length})
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-bold text-amber-300">
+              <ShieldAlert className="h-4 w-4" />
+              Advance Pre-AOS Weather &amp; Handoff Alerts ({schedule.alerts.length})
+            </div>
+            <button
+              type="button"
+              onClick={handleDispatchPreAosAlerts}
+              disabled={dispatchingAlerts}
+              className="rounded-full border border-amber-400/50 bg-amber-500/20 px-3 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/35 disabled:opacity-50"
+            >
+              {dispatchingAlerts ? "Dispatching..." : "Dispatch Mission Alerts"}
+            </button>
           </div>
           <div className="space-y-2">
             {schedule.alerts.map((al) => (
