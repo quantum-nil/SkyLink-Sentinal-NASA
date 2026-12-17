@@ -185,20 +185,22 @@ ESP32 Controller (Wi-Fi HTTP) ─┘     ├── satellite.py   (Skyfield + SG
 | **Frontend** | Next.js 16 (App Router, TypeScript), Tailwind CSS, Three.js / WebGL, Recharts, Lucide React |
 | **Design System** | Transparent Liquid Glassmorphism (`#000000` → `#000370` → `#8F00FF` → `#B8860B` → `#FFFFFF` left-to-right gradient), Sansation Font, Floating Bottom Dock |
 | **WebGL & 3D Twin** | Full-bleed GPU particle & fluid hero with 9 custom `.mp4` showcase loops, 3D Orbital Globe, 3D Hologram Pan-Tilt Antenna, 3D Sky Dome, 3D Telemetry Ribbon, 3D Weather Surface, and 3D Anomaly Landscape (with 2D/3D toggles) |
-| **Backend** | FastAPI, Python 3.12, SQLAlchemy, SQLite, scikit-learn (Isolation Forest), API-key control gate & autonomous tracking loop |
+| **Backend** | FastAPI, Python 3.12, SQLAlchemy, SQLite, scikit-learn (Isolation Forest), Multi-User RBAC (`Viewer` / `Operator` / `Admin`), API-key control gate & autonomous tracking loop |
 | **Astrodynamics** | Skyfield + SGP4 with cached CelesTrak TLEs, Doppler shift, and Free-Space Path Loss (FSPL) |
 | **Propagation Model** | ITU-R P.838-3 & ITU-R P.618-13 (with ITU-R P.839-4 rain height) + Open-Meteo & live precipitation radar |
-| **Hardware Firmware** | ESP32 DevKit (`firmware/skylink_esp32.ino`), `ESP32Servo`, dual limit switches |
-| **Testing** | Pytest (unit & live integration tests) |
+| **Hardware & RF** | ESP32 DevKit (`firmware/skylink_esp32.ino`), `ESP32Servo`, dual limit switches, MPU-6050 IMU & RTL-SDR RF spectrum / `Eb/N0` bridge |
+| **Desktop & CI** | PyInstaller Windows `.exe` launcher (`desktop/launcher.py`, `desktop/build_exe.ps1`) + GitHub Release workflow |
+| **Testing** | Pytest (43 backend unit & integration tests) + Node native TypeScript tests (`frontend/tests/api.test.ts`) |
 
 ### Implemented Dashboard Pages & Views
 1. **Mission Control (`/`)** — Full-bleed WebGL GPU particle & fluid hero with 9 custom `.mp4` tech cards and transparent glass status bar, plus satellite selector, live Az/El/Range/Altitude/Velocity/Doppler/FSPL, 3D Orbital Globe, 2D/3D Sky Dome, 2D/3D Hologram Pan-Tilt Antenna, tracking controls, live charts, and 24h upcoming passes.
-2. **Pass Planner (`/passes`)** — Multi-day orbital pass schedule, elevation profiles, and pass-timeline inspection.
-3. **Weather Intelligence (`/weather`)** — Rainfall rate presets, live Open-Meteo fetch, live precipitation radar overlay, frequency/elevation/link-margin/polarization controls, ITU-R P.618 attenuation & risk badge, and 2D/3D attenuation sensitivity surface.
-4. **Hardware Monitoring (`/hardware`)** — Commanded vs. measured position, 2D servo gauges & 3D Hologram Antenna digital twin, limit switches, honest ESP32 disconnection state (*waiting for sensors*), manual jog sliders, calibration offsets, and Emergency Stop.
-5. **Fault Intelligence (`/faults`)** — Deterministic root-cause diagnosis + Isolation Forest anomaly scoring, 2D/3D anomaly landscape, severity, explanation, recommended action, evaluated inputs transparency grid, acknowledgement, and `TEST_INJECTION` verification buttons for all 4 scenarios.
-6. **Operations History (`/history`) & Reports (`/reports`)** — Filterable audit log of every pass, weather analysis, motor command, fault, and recovery action with `REAL` vs. `SIMULATED` badges, summary analytics, and **downloadable CSV reports**.
-7. **Station Settings (`/settings`), Help (`/help`) & Operator Login (`/login`)** — Station coordinates, ESP32 IP, control API-key configuration, scientific documentation, and Operator / Exhibition Demo mode switching.
+2. **Pass Planner (`/passes`)** — Weather-aware Skyfield pass scheduler scoring upcoming passes (`GREEN` / `AMBER` / `RED`) pre-AOS using Open-Meteo forecasts, ITU-R P.618 attenuation, RF band presets, and automated handoff alerts.
+3. **Fleet Network (`/fleet`)** — Multi-station ground-station network console comparing live geometry, Open-Meteo rain fade, and ESP32 readiness across sites, with one-click pass handoff, Automated Rain-Fade Failover Policy (with dry-run), and Idle-Dish Sharing Marketplace listings & pass bookings.
+4. **Weather Intelligence (`/weather`)** — Rainfall rate presets, live Open-Meteo fetch, live precipitation radar overlay, frequency/elevation/link-margin/polarization controls, ITU-R P.618 attenuation & risk badge, and 2D/3D attenuation sensitivity surface.
+5. **Hardware Monitoring (`/hardware`)** — Commanded vs. measured position, 2D servo gauges & 3D Hologram Antenna digital twin, limit switches, honest ESP32 disconnection state (*waiting for sensors*), manual jog sliders, 3-step Closed-Loop Calibration Wizard with backlash compensation, SDR RF spectrum & `Eb/N0` bridge, and Emergency Stop.
+6. **Fault Intelligence (`/faults`)** — Deterministic root-cause diagnosis + Isolation Forest anomaly scoring, 2D/3D anomaly landscape, severity, explanation, recommended action, outbound alert webhook dispatch, evaluated inputs transparency grid, acknowledgement, and `TEST_INJECTION` verification buttons for all 4 scenarios.
+7. **Operations History (`/history`) & Reports (`/reports`)** — Filterable RBAC-attributed audit log (`REAL` vs. `SIMULATED` badges), SLA Uptime Scorecard (Link Availability %, MTBF, MTTR), Automated Incident Post-Mortems, Station Readiness Score & printable SLA Certificate, Pass-Loss ROI & Cost-Savings Calculator, and **downloadable CSV/PDF reports**.
+8. **Station Settings (`/settings`), Help (`/help`) & Operator Login (`/login`)** — Station coordinates, ESP32 IP, outbound alert webhooks (Discord / Slack / Email / Webhook), Pre-AOS alerting, Commercial SaaS Tier showcase, scientific documentation, and multi-user RBAC (`Viewer` / `Operator` / `Admin`) / Exhibition Demo login.
 
 ---
 
@@ -213,8 +215,12 @@ cd backend
 cd frontend
 npm run dev
 
-# 3. Tests
+# 3. Backend & Frontend Tests
 ..\venv\Scripts\pytest.exe -v
+cd frontend && npm test
+
+# 4. Windows Desktop .exe Launcher (optional)
+powershell -ExecutionPolicy Bypass -File desktop\build_exe.ps1
 ```
 
 - **Dashboard:** `http://localhost:3000`
