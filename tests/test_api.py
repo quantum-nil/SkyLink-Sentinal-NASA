@@ -426,3 +426,50 @@ def test_mission_alerts_and_webhook_validation():
     assert pre_aos.status_code == 200
     assert pre_aos.json()["norad_id"] == 25544
     assert isinstance(pre_aos.json()["dispatched"], list)
+
+
+def test_marketplace_listing_and_pass_booking():
+    stations = client.get("/api/fleet").json()["stations"]
+    target = next((s for s in stations if s["code"] == "STN-MKT-01"), None)
+    if not target:
+        target = client.post(
+            "/api/fleet",
+            json={
+                "code": "STN-MKT-01",
+                "name": "Marketplace Relay Dish",
+                "role": "RELAY",
+                "latitude": 12.9716,
+                "longitude": 77.5946,
+                "elevation_m": 920.0,
+                "frequency_ghz": 2.2,
+                "link_margin_db": 12.0,
+                "esp32_ip": "",
+            },
+        ).json()
+
+    listed = client.put(
+        f"/api/fleet/{target['id']}/marketplace",
+        json={"marketplace_listed": True, "pass_rate_usd": 25.0, "supported_bands": "S/X-Band"},
+    )
+    assert listed.status_code == 200
+    assert listed.json()["marketplace_listed"] is True
+
+    mkt_stations = client.get("/api/marketplace/stations").json()
+    assert any(s["code"] == "STN-MKT-01" for s in mkt_stations["stations"])
+
+    booked = client.post(
+        "/api/marketplace/bookings",
+        json={"station_id": target["id"], "norad_id": 25544, "requester": "Pitch Demo Lab"},
+    )
+    assert booked.status_code == 200
+    b = booked.json()
+    assert b["pass_fee_usd"] == 25.0
+    assert b["platform_fee_usd"] == 3.0
+
+    bookings = client.get("/api/marketplace/bookings").json()
+    assert bookings["summary"]["total_bookings"] >= 1
+    assert bookings["summary"]["platform_revenue_usd"] >= 3.0
+
+    # Clean up test station
+    if not target["is_active"]:
+        client.delete(f"/api/fleet/{target['id']}")

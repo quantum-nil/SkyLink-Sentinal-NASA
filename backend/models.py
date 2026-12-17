@@ -186,4 +186,22 @@ class GroundStationOut(BaseModel):
     link_margin_db: float
     esp32_ip: str
     is_active: bool
+    marketplace_listed: bool = False
+    pass_rate_usd: float = 15.0
+    supported_bands: str = "S-Band (2.2 GHz)"
     created_at: str
+
+
+class MarketplaceListingUpdate(BaseModel):
+    marketplace_listed: bool
+    pass_rate_usd: float = Field(15.0, ge=1.0, le=2000.0)
+    supported_bands: str = Field("S-Band (2.2 GHz)", min_length=2, max_length=128)
+
+
+class MarketplaceBookingCreate(BaseModel):
+    station_id: int
+    norad_id: int = Field(25544, gt=0)
+    pass_id: Optional[str] = None
+    aos_utc: Optional[str] = None
+    los_utc: Optional[str] = None
+    requester: str = Field("Campus Lab", min_length=2, max_length=64)

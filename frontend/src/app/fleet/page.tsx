@@ -13,6 +13,7 @@ import {
   Satellite,
   CheckCircle2,
   AlertTriangle,
+  Store,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -28,6 +29,7 @@ import {
   api,
   FleetNetworkStatusResponse,
   FleetStationStatus,
+  MarketplaceBookingsResponse,
   SatelliteSummary,
 } from "@/lib/api";
 
@@ -75,6 +77,8 @@ export default function FleetPage() {
   const [satellites, setSatellites] = useState<SatelliteSummary[]>([]);
   const [noradId, setNoradId] = useState<number>(25544);
   const [fleet, setFleet] = useState<FleetNetworkStatusResponse | null>(null);
+  const [marketplace, setMarketplace] = useState<MarketplaceBookingsResponse | null>(null);
+  const [bookingBusyId, setBookingBusyId] = useState<number | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [activatingId, setActivatingId] = useState<number | null>(null);
@@ -100,8 +104,12 @@ export default function FleetPage() {
       setRefreshing(true);
       setError(null);
       try {
-        const res = await api.getFleetNetworkStatus(noradId);
+        const [res, mkt] = await Promise.all([
+          api.getFleetNetworkStatus(noradId),
+          api.getMarketplaceBookings(15).catch(() => null),
+        ]);
         setFleet(res);
+        if (mkt) setMarketplace(mkt);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to load fleet status");
       } finally {
@@ -155,6 +163,51 @@ export default function FleetPage() {
       await loadFleet(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to remove station");
+    }
+  };
+
+  const handleToggleMarketplace = async (st: FleetStationStatus) => {
+    setError(null);
+    setNotice(null);
+    try {
+      const nextListed = !st.marketplace_listed;
+      await api.updateStationMarketplace(st.id, {
+        marketplace_listed: nextListed,
+        pass_rate_usd: st.pass_rate_usd ?? 15.0,
+        supported_bands: st.supported_bands || `${st.frequency_ghz} GHz`,
+      });
+      setNotice(
+        `${st.code} ${nextListed ? "listed on" : "unlisted from"} Idle-Dish Sharing Marketplace.`
+      );
+      await loadFleet(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update marketplace listing");
+    }
+  };
+
+  const handleBookPassSlot = async (st: FleetStationStatus) => {
+    setBookingBusyId(st.id);
+    setError(null);
+    setNotice(null);
+    try {
+      const booked = await api.createMarketplaceBooking({
+        station_id: st.id,
+        norad_id: noradId,
+        pass_id: st.next_pass?.pass_id ?? null,
+        aos_utc: st.next_pass?.aos_utc ?? null,
+        los_utc: st.next_pass?.los_utc ?? null,
+        requester: "Mission Control Operator",
+      });
+      setNotice(
+        `Booked idle pass slot ${booked.booking_ref} on ${booked.station_code} ($${booked.pass_fee_usd.toFixed(
+          2
+        )} · 12% platform fee $${booked.platform_fee_usd.toFixed(2)}).`
+      );
+      await loadFleet(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to book pass slot");
+    } finally {
+      setBookingBusyId(null);
     }
   };
 
@@ -497,7 +550,31 @@ export default function FleetPage() {
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleMarketplace(st)}
+                      className={`inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-[11px] font-semibold transition-colors ${
+                        st.marketplace_listed
+                          ? "border-emerald-400/45 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30"
+                          : "border-white/15 bg-white/5 text-slate-300 hover:bg-white/15"
+                      }`}
+                    >
+                      <Store className="h-3 w-3" />
+                      {st.marketplace_listed
+                        ? `Listed ($${(st.pass_rate_usd ?? 15).toFixed(0)}/pass)`
+                        : "List Idle Dish"}
+                    </button>
+                    {st.marketplace_listed && !st.is_active && (
+                      <button
+                        type="button"
+                        onClick={() => handleBookPassSlot(st)}
+                        disabled={bookingBusyId === st.id}
+                        className="inline-flex items-center gap-1 rounded-full bg-[#8F00FF] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#B8860B] hover:text-black disabled:opacity-50"
+                      >
+                        {bookingBusyId === st.id ? "Booking..." : "Book Pass"}
+                      </button>
+                    )}
                     {!st.is_active && (
                       <>
                         <button
@@ -607,6 +684,59 @@ export default function FleetPage() {
           </div>
         </section>
       )}
+
+      {/* Idle-Dish Sharing Marketplace Ledger */}
+      <section className="liquid-glass p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-white flex items-center gap-2">
+              <Store className="h-4 w-4 text-[#B8860B]" />
+              Idle-Dish Sharing Marketplace (&ldquo;Airbnb for Ground Stations&rdquo;)
+            </h2>
+            <p className="text-xs text-slate-400">
+              Lease idle satellite pass windows across peer stations (12% SkyLink platform fee)
+            </p>
+          </div>
+          {marketplace && (
+            <div className="flex flex-wrap gap-2 text-xs font-mono">
+              <span className="rounded-full border border-white/15 bg-white/8 px-3 py-1 text-slate-200">
+                Bookings: <strong className="text-white">{marketplace.summary.total_bookings}</strong>
+              </span>
+              <span className="rounded-full border border-emerald-400/35 bg-emerald-500/15 px-3 py-1 text-emerald-200">
+                GMV: <strong>${marketplace.summary.total_gmv_usd.toFixed(2)}</strong>
+              </span>
+              <span className="rounded-full border border-[#B8860B]/40 bg-[#B8860B]/15 px-3 py-1 text-[#FBBF24]">
+                Platform Fee (12%): <strong>${marketplace.summary.platform_revenue_usd.toFixed(2)}</strong>
+              </span>
+            </div>
+          )}
+        </div>
+
+        {!marketplace || marketplace.bookings.length === 0 ? (
+          <div className="liquid-glass-tile p-4 text-xs text-slate-400">
+            No pass slots booked yet. Click &ldquo;List Idle Dish&rdquo; on any backup station above and book a pass window.
+          </div>
+        ) : (
+          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {marketplace.bookings.map((b) => (
+              <div key={b.booking_ref} className="liquid-glass-tile p-3 text-xs space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="font-mono font-bold text-[#FBBF24]">{b.booking_ref}</span>
+                  <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                    {b.status}
+                  </span>
+                </div>
+                <div className="font-semibold text-white">
+                  {b.station_code} · NORAD #{b.norad_id}
+                </div>
+                <div className="text-[11px] text-slate-400 font-mono">
+                  Fee ${b.pass_fee_usd.toFixed(2)} (Platform ${b.platform_fee_usd.toFixed(2)}) · {b.requester}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

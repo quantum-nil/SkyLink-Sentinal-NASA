@@ -165,6 +165,28 @@ class GroundStationRecord(Base):
     link_margin_db = Column(Float, default=12.0)
     esp32_ip = Column(String(64), default="")
     is_active = Column(Boolean, default=False)
+    marketplace_listed = Column(Boolean, default=False)
+    pass_rate_usd = Column(Float, default=15.0)
+    supported_bands = Column(String(128), default="S-Band (2.2 GHz)")
+    created_at = Column(String(64), nullable=False)
+
+
+class PassBookingRecord(Base):
+    __tablename__ = "pass_bookings"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    booking_ref = Column(String(32), unique=True, index=True, nullable=False)
+    station_id = Column(Integer, nullable=False)
+    station_code = Column(String(32), nullable=False)
+    station_name = Column(String(128), nullable=False)
+    norad_id = Column(Integer, nullable=False)
+    pass_id = Column(String(64), nullable=True)
+    aos_utc = Column(String(64), nullable=True)
+    los_utc = Column(String(64), nullable=True)
+    pass_fee_usd = Column(Float, nullable=False)
+    platform_fee_usd = Column(Float, nullable=False)
+    status = Column(String(32), default="CONFIRMED")
+    requester = Column(String(64), default="Campus Lab")
     created_at = Column(String(64), nullable=False)
 
 
@@ -188,6 +210,22 @@ def init_db():
             if "alert_webhook_url" not in cols:
                 conn.exec_driver_sql(
                     "ALTER TABLE station_config ADD COLUMN alert_webhook_url VARCHAR(512) DEFAULT ''"
+                )
+            st_cols = {
+                row[1]
+                for row in conn.exec_driver_sql("PRAGMA table_info(ground_stations)").fetchall()
+            }
+            if "marketplace_listed" not in st_cols:
+                conn.exec_driver_sql(
+                    "ALTER TABLE ground_stations ADD COLUMN marketplace_listed BOOLEAN DEFAULT 0"
+                )
+            if "pass_rate_usd" not in st_cols:
+                conn.exec_driver_sql(
+                    "ALTER TABLE ground_stations ADD COLUMN pass_rate_usd FLOAT DEFAULT 15.0"
+                )
+            if "supported_bands" not in st_cols:
+                conn.exec_driver_sql(
+                    "ALTER TABLE ground_stations ADD COLUMN supported_bands VARCHAR(128) DEFAULT 'S-Band (2.2 GHz)'"
                 )
     db = SessionLocal()
     try:

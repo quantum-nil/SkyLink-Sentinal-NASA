@@ -22,6 +22,7 @@ from database import (
     GroundStationRecord,
     MotorEventRecord,
     ObservationRecord,
+    PassBookingRecord,
     SessionLocal,
     SatelliteRecord,
     StationConfigRecord,
@@ -40,6 +41,8 @@ from models import (
     DiagnosisRunRequest,
     GroundStationCreate,
     GroundStationOut,
+    MarketplaceBookingCreate,
+    MarketplaceListingUpdate,
     PassesResponse,
     SatellitePositionResponse,
     StationConfigUpdate,
@@ -2000,6 +2003,9 @@ def _station_to_dict(st: GroundStationRecord) -> dict:
         "link_margin_db": st.link_margin_db,
         "esp32_ip": st.esp32_ip or "",
         "is_active": bool(st.is_active),
+        "marketplace_listed": bool(getattr(st, "marketplace_listed", False)),
+        "pass_rate_usd": float(getattr(st, "pass_rate_usd", 15.0) or 15.0),
+        "supported_bands": getattr(st, "supported_bands", None) or "S-Band (2.2 GHz)",
         "created_at": st.created_at,
     }
 
@@ -2012,6 +2018,146 @@ def list_fleet_stations(db: Session = Depends(get_db)):
         .all()
     )
     return {"stations": [_station_to_dict(s) for s in stations], "count": len(stations)}
+
+
+@app.put("/api/fleet/{station_id}/marketplace")
+def update_station_marketplace_listing(
+    station_id: int,
+    req: MarketplaceListingUpdate,
+    db: Session = Depends(get_db),
+    _: str = Depends(require_control_auth),
+):
+    st = db.query(GroundStationRecord).filter(GroundStationRecord.id == station_id).first()
+    if not st:
+        raise HTTPException(status_code=404, detail="Ground station not found")
+    st.marketplace_listed = bool(req.marketplace_listed)
+    st.pass_rate_usd = round(float(req.pass_rate_usd), 2)
+    st.supported_bands = req.supported_bands.strip()
+    db.commit()
+    db.refresh(st)
+    _log_system_event(
+        db,
+        event_type="MARKETPLACE_LISTING",
+        description=(
+            f"{st.code} {'listed on' if st.marketplace_listed else 'removed from'} "
+            f"Idle-Dish Marketplace (${st.pass_rate_usd}/pass, {st.supported_bands})."
+        ),
+        data_source="FLEET_MARKETPLACE",
+        output_values=_station_to_dict(st),
+    )
+    return _station_to_dict(st)
+
+
+@app.get("/api/marketplace/stations")
+def list_marketplace_stations(db: Session = Depends(get_db)):
+    listed = (
+        db.query(GroundStationRecord)
+        .filter(GroundStationRecord.marketplace_listed.is_(True))
+        .order_by(GroundStationRecord.pass_rate_usd.asc(), GroundStationRecord.id.asc())
+        .all()
+    )
+    return {"stations": [_station_to_dict(s) for s in listed], "count": len(listed)}
+
+
+@app.get("/api/marketplace/bookings")
+def list_marketplace_bookings(limit: int = Query(25, ge=1, le=200), db: Session = Depends(get_db)):
+    rows = db.query(PassBookingRecord).order_by(PassBookingRecord.id.desc()).limit(limit).all()
+    all_rows = db.query(PassBookingRecord).all()
+    total_gmv = round(sum(float(b.pass_fee_usd) for b in all_rows), 2)
+    platform_rev = round(sum(float(b.platform_fee_usd) for b in all_rows), 2)
+    return {
+        "bookings": [
+            {
+                "id": b.id,
+                "booking_ref": b.booking_ref,
+                "station_id": b.station_id,
+                "station_code": b.station_code,
+                "station_name": b.station_name,
+                "norad_id": b.norad_id,
+                "pass_id": b.pass_id,
+                "aos_utc": b.aos_utc,
+                "los_utc": b.los_utc,
+                "pass_fee_usd": b.pass_fee_usd,
+                "platform_fee_usd": b.platform_fee_usd,
+                "status": b.status,
+                "requester": b.requester,
+                "created_at": b.created_at,
+            }
+            for b in rows
+        ],
+        "summary": {
+            "total_bookings": len(all_rows),
+            "total_gmv_usd": total_gmv,
+            "platform_revenue_usd": platform_rev,
+            "platform_take_rate_pct": 12.0,
+        },
+    }
+
+
+@app.post("/api/marketplace/bookings")
+def create_marketplace_booking(
+    req: MarketplaceBookingCreate,
+    db: Session = Depends(get_db),
+    _: str = Depends(require_control_auth),
+):
+    st = db.query(GroundStationRecord).filter(GroundStationRecord.id == req.station_id).first()
+    if not st:
+        raise HTTPException(status_code=404, detail="Ground station not found")
+    if not getattr(st, "marketplace_listed", False):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Station {st.code} is not listed on the Idle-Dish Marketplace.",
+        )
+    pass_fee = round(float(getattr(st, "pass_rate_usd", 15.0) or 15.0), 2)
+    platform_fee = round(pass_fee * 0.12, 2)
+    booking_ref = f"MKT-{uuid.uuid4().hex[:8].upper()}"
+    rec = PassBookingRecord(
+        booking_ref=booking_ref,
+        station_id=st.id,
+        station_code=st.code,
+        station_name=st.name,
+        norad_id=req.norad_id,
+        pass_id=req.pass_id,
+        aos_utc=req.aos_utc,
+        los_utc=req.los_utc,
+        pass_fee_usd=pass_fee,
+        platform_fee_usd=platform_fee,
+        status="CONFIRMED",
+        requester=req.requester.strip(),
+        created_at=utc_now_iso(),
+    )
+    db.add(rec)
+    db.commit()
+    db.refresh(rec)
+    _log_system_event(
+        db,
+        event_type="MARKETPLACE_BOOKING",
+        description=(
+            f"Booked idle pass slot {booking_ref} on {st.code} for NORAD {req.norad_id} "
+            f"(${pass_fee:.2f}, platform fee ${platform_fee:.2f})."
+        ),
+        data_source="FLEET_MARKETPLACE",
+        output_values={
+            "booking_ref": booking_ref,
+            "station_code": st.code,
+            "pass_fee_usd": pass_fee,
+            "platform_fee_usd": platform_fee,
+        },
+    )
+    return {
+        "id": rec.id,
+        "booking_ref": rec.booking_ref,
+        "station_id": rec.station_id,
+        "station_code": rec.station_code,
+        "station_name": rec.station_name,
+        "norad_id": rec.norad_id,
+        "pass_id": rec.pass_id,
+        "pass_fee_usd": rec.pass_fee_usd,
+        "platform_fee_usd": rec.platform_fee_usd,
+        "status": rec.status,
+        "requester": rec.requester,
+        "created_at": rec.created_at,
+    }
 
 
 @app.post("/api/fleet", response_model=GroundStationOut)

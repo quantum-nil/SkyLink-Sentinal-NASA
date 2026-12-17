@@ -585,6 +585,30 @@ export const api = {
     ),
   getFleetNetworkStatus: (noradId: number) =>
     fetchJson<FleetNetworkStatusResponse>(`/api/fleet/network-status?norad_id=${noradId}`),
+  updateStationMarketplace: (
+    stationId: number,
+    payload: { marketplace_listed: boolean; pass_rate_usd: number; supported_bands: string }
+  ) =>
+    fetchJson<GroundStation>(`/api/fleet/${stationId}/marketplace`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  getMarketplaceStations: () =>
+    fetchJson<{ stations: GroundStation[]; count: number }>("/api/marketplace/stations"),
+  getMarketplaceBookings: (limit = 25) =>
+    fetchJson<MarketplaceBookingsResponse>(`/api/marketplace/bookings?limit=${limit}`),
+  createMarketplaceBooking: (payload: {
+    station_id: number;
+    norad_id: number;
+    pass_id?: string | null;
+    aos_utc?: string | null;
+    los_utc?: string | null;
+    requester?: string;
+  }) =>
+    fetchJson<MarketplaceBooking>("/api/marketplace/bookings", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
   getWeatherPassSchedule: (
     noradId: number,
     hours = 24,
@@ -616,7 +640,37 @@ export interface GroundStation {
   link_margin_db: number;
   esp32_ip: string;
   is_active: boolean;
+  marketplace_listed?: boolean;
+  pass_rate_usd?: number;
+  supported_bands?: string;
   created_at: string;
+}
+
+export interface MarketplaceBooking {
+  id: number;
+  booking_ref: string;
+  station_id: number;
+  station_code: string;
+  station_name: string;
+  norad_id: number;
+  pass_id: string | null;
+  aos_utc: string | null;
+  los_utc: string | null;
+  pass_fee_usd: number;
+  platform_fee_usd: number;
+  status: string;
+  requester: string;
+  created_at: string;
+}
+
+export interface MarketplaceBookingsResponse {
+  bookings: MarketplaceBooking[];
+  summary: {
+    total_bookings: number;
+    total_gmv_usd: number;
+    platform_revenue_usd: number;
+    platform_take_rate_pct: number;
+  };
 }
 
 export interface GroundStationCreate {
