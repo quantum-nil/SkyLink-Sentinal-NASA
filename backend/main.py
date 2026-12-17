@@ -1718,6 +1718,10 @@ def get_config(db: Session = Depends(get_db)):
         "default_frequency_ghz": cfg.default_frequency_ghz,
         "default_link_margin_db": cfg.default_link_margin_db,
         "auto_tracking_enabled": cfg.auto_tracking_enabled,
+        "auto_failover_enabled": bool(getattr(cfg, "auto_failover_enabled", False)),
+        "failover_attenuation_threshold_db": float(
+            getattr(cfg, "failover_attenuation_threshold_db", 8.0) or 8.0
+        ),
         "alert_webhook_url": getattr(cfg, "alert_webhook_url", "") or "",
         "updated_at": cfg.updated_at,
     }
@@ -2428,6 +2432,89 @@ def get_fleet_network_status(
         "recommended_station_id": best["id"] if best else None,
         "handoff_recommended": handoff_recommended,
         "handoff_reason": handoff_reason,
+        "timestamp": utc_now_iso(),
+    }
+
+
+@app.post("/api/fleet/auto-failover", dependencies=[Depends(require_control_auth)])
+def evaluate_rain_fade_failover(
+    norad_id: int = Query(25544, gt=0),
+    execute: bool = Query(False, description="Force failover execution if recommended"),
+    db: Session = Depends(get_db),
+):
+    cfg = _get_config(db)
+    threshold_db = float(getattr(cfg, "failover_attenuation_threshold_db", 8.0) or 8.0)
+    policy_enabled = bool(getattr(cfg, "auto_failover_enabled", False))
+
+    net = get_fleet_network_status(norad_id=norad_id, db=db)
+    stations = net.get("stations", [])
+    active = next((s for s in stations if s["id"] == net.get("active_station_id")), None)
+    best = next((s for s in stations if s["id"] == net.get("recommended_station_id")), None)
+
+    active_attn = active.get("attenuation_db") if active else None
+    rain_breach = active_attn is not None and active_attn >= threshold_db
+    should_failover = bool(
+        active
+        and best
+        and best["id"] != active["id"]
+        and (rain_breach or net.get("handoff_recommended"))
+    )
+
+    if not should_failover:
+        return {
+            "status": "HOLD",
+            "auto_failover_enabled": policy_enabled,
+            "threshold_db": threshold_db,
+            "active_station": active["code"] if active else None,
+            "recommended_station": best["code"] if best else None,
+            "reason": "Active ground station link is within failover policy bounds.",
+            "timestamp": utc_now_iso(),
+        }
+
+    reason = (
+        f"Active {active['code']} attenuation {active_attn} dB >= {threshold_db} dB threshold"
+        if rain_breach
+        else net.get("handoff_reason", "Better link available on peer station.")
+    )
+
+    if not (execute or policy_enabled):
+        return {
+            "status": "RECOMMENDED_DRY_RUN",
+            "auto_failover_enabled": policy_enabled,
+            "threshold_db": threshold_db,
+            "from_station": active["code"],
+            "to_station": best["code"],
+            "reason": reason,
+            "timestamp": utc_now_iso(),
+        }
+
+    activate_fleet_station(station_id=best["id"], db=db)
+    _log_system_event(
+        db,
+        event_type="AUTO_FAILOVER",
+        severity="WARNING",
+        description=f"Automated rain-fade failover executed: {active['code']} -> {best['code']} ({reason}).",
+        data_source="FAILOVER_POLICY_ENGINE",
+        input_values={"norad_id": norad_id, "threshold_db": threshold_db},
+        output_values={"from_station": active["code"], "to_station": best["code"]},
+    )
+    alert = _dispatch_mission_alert(
+        db,
+        cfg,
+        alert_type="AUTO_FAILOVER",
+        severity="WARNING",
+        title=f"Automated Failover {active['code']} -> {best['code']}",
+        message=reason,
+        details={"norad_id": norad_id, "from": active["code"], "to": best["code"]},
+    )
+    return {
+        "status": "EXECUTED",
+        "auto_failover_enabled": policy_enabled,
+        "threshold_db": threshold_db,
+        "from_station": active["code"],
+        "to_station": best["code"],
+        "reason": reason,
+        "alert": alert,
         "timestamp": utc_now_iso(),
     }
 

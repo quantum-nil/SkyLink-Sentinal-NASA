@@ -147,6 +147,8 @@ class StationConfigRecord(Base):
     default_frequency_ghz = Column(Float, default=2.2)
     default_link_margin_db = Column(Float, default=12.0)
     auto_tracking_enabled = Column(Boolean, default=True)
+    auto_failover_enabled = Column(Boolean, default=False)
+    failover_attenuation_threshold_db = Column(Float, default=8.0)
     alert_webhook_url = Column(String(512), default="")
     updated_at = Column(String(64), nullable=False)
 
@@ -210,6 +212,14 @@ def init_db():
             if "alert_webhook_url" not in cols:
                 conn.exec_driver_sql(
                     "ALTER TABLE station_config ADD COLUMN alert_webhook_url VARCHAR(512) DEFAULT ''"
+                )
+            if "auto_failover_enabled" not in cols:
+                conn.exec_driver_sql(
+                    "ALTER TABLE station_config ADD COLUMN auto_failover_enabled BOOLEAN DEFAULT 0"
+                )
+            if "failover_attenuation_threshold_db" not in cols:
+                conn.exec_driver_sql(
+                    "ALTER TABLE station_config ADD COLUMN failover_attenuation_threshold_db FLOAT DEFAULT 8.0"
                 )
             st_cols = {
                 row[1]

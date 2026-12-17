@@ -473,3 +473,19 @@ def test_marketplace_listing_and_pass_booking():
     # Clean up test station
     if not target["is_active"]:
         client.delete(f"/api/fleet/{target['id']}")
+
+
+def test_automated_rain_fade_failover_policy():
+    cfg_res = client.put(
+        "/api/config",
+        json={"auto_failover_enabled": False, "failover_attenuation_threshold_db": 6.5},
+    )
+    assert cfg_res.status_code == 200
+    assert cfg_res.json()["auto_failover_enabled"] is False
+    assert cfg_res.json()["failover_attenuation_threshold_db"] == 6.5
+
+    fo = client.post("/api/fleet/auto-failover?norad_id=25544&execute=false")
+    assert fo.status_code == 200
+    body = fo.json()
+    assert body["status"] in ("HOLD", "RECOMMENDED_DRY_RUN", "EXECUTED")
+    assert body["threshold_db"] == 6.5

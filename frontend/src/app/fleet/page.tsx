@@ -79,6 +79,9 @@ export default function FleetPage() {
   const [fleet, setFleet] = useState<FleetNetworkStatusResponse | null>(null);
   const [marketplace, setMarketplace] = useState<MarketplaceBookingsResponse | null>(null);
   const [bookingBusyId, setBookingBusyId] = useState<number | null>(null);
+  const [autoFailoverEnabled, setAutoFailoverEnabled] = useState<boolean>(false);
+  const [failoverThresholdDb, setFailoverThresholdDb] = useState<number>(8.0);
+  const [failoverBusy, setFailoverBusy] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [activatingId, setActivatingId] = useState<number | null>(null);
@@ -104,12 +107,17 @@ export default function FleetPage() {
       setRefreshing(true);
       setError(null);
       try {
-        const [res, mkt] = await Promise.all([
+        const [res, mkt, cfg] = await Promise.all([
           api.getFleetNetworkStatus(noradId),
           api.getMarketplaceBookings(15).catch(() => null),
+          api.getConfig().catch(() => null),
         ]);
         setFleet(res);
         if (mkt) setMarketplace(mkt);
+        if (cfg) {
+          setAutoFailoverEnabled(Boolean(cfg.auto_failover_enabled));
+          setFailoverThresholdDb(cfg.failover_attenuation_threshold_db ?? 8.0);
+        }
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to load fleet status");
       } finally {
@@ -208,6 +216,41 @@ export default function FleetPage() {
       setError(err instanceof Error ? err.message : "Failed to book pass slot");
     } finally {
       setBookingBusyId(null);
+    }
+  };
+
+  const handleSaveFailoverPolicy = async () => {
+    setError(null);
+    setNotice(null);
+    try {
+      await api.updateConfig({
+        auto_failover_enabled: autoFailoverEnabled,
+        failover_attenuation_threshold_db: failoverThresholdDb,
+      });
+      setNotice(
+        `Failover policy saved (${autoFailoverEnabled ? "AUTO-EXECUTE" : "DRY-RUN"}, threshold ${failoverThresholdDb} dB).`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save failover policy");
+    }
+  };
+
+  const handleRunFailoverCheck = async (execute: boolean) => {
+    setFailoverBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await api.evaluateAutoFailover(noradId, execute);
+      setNotice(
+        res.status === "EXECUTED"
+          ? `Automated failover EXECUTED (${res.from_station} → ${res.to_station}): ${res.reason}`
+          : `${res.status}: ${res.reason}`
+      );
+      await loadFleet(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failover policy check failed");
+    } finally {
+      setFailoverBusy(false);
     }
   };
 
@@ -499,6 +542,53 @@ export default function FleetPage() {
           )}
         </section>
       )}
+
+      {/* Automated Rain-Fade Failover Policy Bar */}
+      <section className="liquid-glass p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="flex flex-wrap items-center gap-4">
+          <label className="inline-flex items-center gap-2 cursor-pointer text-slate-200 font-semibold">
+            <input
+              type="checkbox"
+              checked={autoFailoverEnabled}
+              onChange={(e) => setAutoFailoverEnabled(e.target.checked)}
+              className="h-4 w-4 accent-[#B8860B]"
+            />
+            Auto-Execute Rain-Fade Failover
+          </label>
+          <div className="flex items-center gap-2">
+            <label htmlFor="failover-thresh" className="text-slate-400">
+              Threshold (dB):
+            </label>
+            <input
+              id="failover-thresh"
+              type="number"
+              min={1}
+              max={30}
+              step={0.5}
+              value={failoverThresholdDb}
+              onChange={(e) => setFailoverThresholdDb(Math.max(1, Number(e.target.value) || 8))}
+              className="liquid-input w-20 px-2.5 py-1 text-xs"
+            />
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleSaveFailoverPolicy}
+            className="rounded-full border border-white/20 bg-white/10 px-3.5 py-1.5 font-semibold text-white hover:bg-white/20"
+          >
+            Save Policy
+          </button>
+          <button
+            type="button"
+            onClick={() => handleRunFailoverCheck(false)}
+            disabled={failoverBusy}
+            className="rounded-full border border-[#B8860B]/45 bg-[#B8860B]/20 px-3.5 py-1.5 font-semibold text-[#FBBF24] hover:bg-[#B8860B]/35 disabled:opacity-50"
+          >
+            {failoverBusy ? "Checking..." : "Evaluate Failover"}
+          </button>
+        </div>
+      </section>
 
       {/* Fleet Station Cards */}
       {loading && !fleet ? (

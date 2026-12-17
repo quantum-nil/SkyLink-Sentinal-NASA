@@ -159,6 +159,8 @@ class StationConfigUpdate(BaseModel):
     default_frequency_ghz: Optional[float] = Field(None, gt=0.1, le=100.0)
     default_link_margin_db: Optional[float] = Field(None, ge=0.0, le=60.0)
     auto_tracking_enabled: Optional[bool] = None
+    auto_failover_enabled: Optional[bool] = None
+    failover_attenuation_threshold_db: Optional[float] = Field(None, ge=1.0, le=30.0)
     alert_webhook_url: Optional[str] = Field(None, max_length=512)
 
 

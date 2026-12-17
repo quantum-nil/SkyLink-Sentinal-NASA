@@ -292,6 +292,8 @@ export interface StationConfig {
   default_frequency_ghz: number;
   default_link_margin_db: number;
   auto_tracking_enabled: boolean;
+  auto_failover_enabled?: boolean;
+  failover_attenuation_threshold_db?: number;
   alert_webhook_url?: string;
   updated_at: string;
 }
@@ -585,6 +587,18 @@ export const api = {
     ),
   getFleetNetworkStatus: (noradId: number) =>
     fetchJson<FleetNetworkStatusResponse>(`/api/fleet/network-status?norad_id=${noradId}`),
+  evaluateAutoFailover: (noradId: number, execute = false) =>
+    fetchJson<{
+      status: "HOLD" | "RECOMMENDED_DRY_RUN" | "EXECUTED";
+      auto_failover_enabled: boolean;
+      threshold_db: number;
+      from_station?: string;
+      to_station?: string;
+      reason: string;
+      timestamp: string;
+    }>(`/api/fleet/auto-failover?norad_id=${noradId}&execute=${execute}`, {
+      method: "POST",
+    }),
   updateStationMarketplace: (
     stationId: number,
     payload: { marketplace_listed: boolean; pass_rate_usd: number; supported_bands: string }
