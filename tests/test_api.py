@@ -363,3 +363,32 @@ def test_imu_and_sdr_telemetry_couple_into_motor_history_and_diagnosis():
     assert diag["evaluated_inputs"]["actual_az"] == 180.2
     assert diag["evaluated_inputs"]["link_quality"] == "LOW"
     assert diag["cause"] == "UNKNOWN"
+
+
+def test_auth_verify_and_rbac_roles(monkeypatch):
+    monkeypatch.setenv("CONTROL_API_KEY", "admin-secret-999")
+    monkeypatch.setenv("OPERATOR_API_KEY", "operator-secret-111")
+
+    # Bad key -> 401
+    bad = client.post("/api/auth/verify", headers={"X-API-Key": "wrong"})
+    assert bad.status_code == 401
+
+    # Operator key -> 200 role=operator, allowed to move antenna, forbidden (403) on reset-logs
+    op = client.post("/api/auth/verify", headers={"X-API-Key": "operator-secret-111"})
+    assert op.status_code == 200
+    assert op.json()["role"] == "operator"
+
+    op_move = client.post(
+        "/api/antenna/move",
+        json={"az": 150.0, "el": 40.0},
+        headers={"X-API-Key": "operator-secret-111"},
+    )
+    assert op_move.status_code == 200
+
+    op_reset = client.post("/api/system/reset-logs", headers={"X-API-Key": "operator-secret-111"})
+    assert op_reset.status_code == 403
+
+    # Admin key -> 200 role=admin
+    adm = client.post("/api/auth/verify", headers={"X-API-Key": "admin-secret-999"})
+    assert adm.status_code == 200
+    assert adm.json()["role"] == "admin"

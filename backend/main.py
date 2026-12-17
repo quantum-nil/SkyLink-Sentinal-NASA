@@ -359,24 +359,42 @@ def _get_config(db: Session) -> StationConfigRecord:
     return cfg
 
 
-def require_control_auth(
+def _resolve_auth_role(
     x_api_key: Optional[str] = Header(None, alias="X-API-Key"),
     authorization: Optional[str] = Header(None, alias="Authorization"),
-) -> None:
-    """Protect hardware & tracking control endpoints when CONTROL_API_KEY is configured."""
-    expected = os.getenv("CONTROL_API_KEY", "").strip()
-    if not expected:
-        return
+) -> str:
+    """Resolve authenticated role ('admin' or 'operator') when CONTROL_API_KEY is configured."""
+    admin_key = os.getenv("CONTROL_API_KEY", "").strip()
+    operator_key = os.getenv("OPERATOR_API_KEY", "").strip()
+    if not admin_key:
+        return "admin"
 
     provided = (x_api_key or "").strip()
     if not provided and authorization and authorization.lower().startswith("bearer "):
         provided = authorization[7:].strip()
 
-    if not provided or not secrets.compare_digest(provided, expected):
+    if provided and secrets.compare_digest(provided, admin_key):
+        return "admin"
+    if provided and operator_key and secrets.compare_digest(provided, operator_key):
+        return "operator"
+
+    raise HTTPException(
+        status_code=401,
+        detail="Unauthorized: valid X-API-Key or Bearer token required for control endpoints.",
+    )
+
+
+def require_control_auth(role: str = Depends(_resolve_auth_role)) -> str:
+    return role
+
+
+def require_admin_auth(role: str = Depends(_resolve_auth_role)) -> str:
+    if role != "admin":
         raise HTTPException(
-            status_code=401,
-            detail="Unauthorized: valid X-API-Key or Bearer token required for control endpoints.",
+            status_code=403,
+            detail="Forbidden: administrator CONTROL_API_KEY required for this operation.",
         )
+    return role
 
 
 def _log_system_event(
@@ -449,7 +467,20 @@ def home(db: Session = Depends(get_db)):
 
 @app.get("/api/auth/status")
 def get_auth_status():
-    return {"control_auth_enforced": bool(os.getenv("CONTROL_API_KEY", "").strip())}
+    return {
+        "control_auth_enforced": bool(os.getenv("CONTROL_API_KEY", "").strip()),
+        "rbac_enabled": bool(os.getenv("OPERATOR_API_KEY", "").strip()),
+    }
+
+
+@app.post("/api/auth/verify")
+def verify_auth(role: str = Depends(require_control_auth)):
+    return {
+        "authenticated": True,
+        "role": role,
+        "control_auth_enforced": bool(os.getenv("CONTROL_API_KEY", "").strip()),
+        "timestamp": utc_now_iso(),
+    }
 
 
 @app.get("/api/satellites")
@@ -1551,7 +1582,7 @@ def update_config(req: StationConfigUpdate, db: Session = Depends(get_db)):
     return get_config(db)
 
 
-@app.post("/api/system/reset-logs", dependencies=[Depends(require_control_auth)])
+@app.post("/api/system/reset-logs", dependencies=[Depends(require_admin_auth)])
 def reset_operation_logs(db: Session = Depends(get_db)):
     """Clear recorded telemetry/event tables (keeps station config & cached TLEs) and log reset."""
     deleted = {

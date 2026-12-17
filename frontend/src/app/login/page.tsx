@@ -27,6 +27,7 @@ export default function LandingLoginPage() {
         setLoading(false);
         return;
       }
+      const verified = await api.verifyAuth(apiKey);
       setControlApiKey(apiKey);
       if (typeof window !== "undefined") {
         window.localStorage.setItem(
@@ -34,7 +35,7 @@ export default function LandingLoginPage() {
           JSON.stringify({
             mode: "operator",
             username: username.trim(),
-            role: "admin",
+            role: verified.role || "admin",
             loggedInAt: new Date().toISOString(),
           })
         );
@@ -42,7 +43,12 @@ export default function LandingLoginPage() {
       }
       router.push("/");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to reach backend API.");
+      const msg = err instanceof Error ? err.message : "Unable to reach backend API.";
+      setError(
+        msg.includes("401") || msg.toLowerCase().includes("unauthorized")
+          ? "Invalid Control API Key. Check X-API-Key and try again."
+          : msg
+      );
     } finally {
       setLoading(false);
     }

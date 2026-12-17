@@ -314,7 +314,20 @@ async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  getAuthStatus: () => fetchJson<{ control_auth_enforced: boolean }>("/api/auth/status"),
+  getAuthStatus: () =>
+    fetchJson<{ control_auth_enforced: boolean; rbac_enabled?: boolean }>("/api/auth/status"),
+  verifyAuth: (candidateKey?: string) =>
+    fetchJson<{
+      authenticated: boolean;
+      role: string;
+      control_auth_enforced: boolean;
+      timestamp: string;
+    }>("/api/auth/verify", {
+      method: "POST",
+      ...(candidateKey !== undefined && candidateKey.trim()
+        ? { headers: { "X-API-Key": candidateKey.trim() } }
+        : {}),
+    }),
   getSatellites: () => fetchJson<{ satellites: SatelliteSummary[] }>("/api/satellites"),
   getSatellite: (noradId: number, record = false, forceRefresh = false) =>
     fetchJson<SatellitePosition>(
