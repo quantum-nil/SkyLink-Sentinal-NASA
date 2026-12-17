@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import {
   Settings,
   Save,
@@ -11,8 +12,17 @@ import {
   CheckCircle2,
   AlertTriangle,
   Sparkles,
+  Users,
+  UserPlus,
 } from "lucide-react";
-import { api, getControlApiKey, SaasPlan, setControlApiKey, StationConfig } from "@/lib/api";
+import {
+  api,
+  getControlApiKey,
+  OperatorUser,
+  SaasPlan,
+  setControlApiKey,
+  StationConfig,
+} from "@/lib/api";
 
 export default function SettingsPage() {
   const [config, setConfig] = useState<StationConfig | null>(null);
@@ -39,9 +49,22 @@ export default function SettingsPage() {
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
+  const [users, setUsers] = useState<OperatorUser[]>([]);
+  const [usersForbidden, setUsersForbidden] = useState(false);
+  const [newUsername, setNewUsername] = useState("");
+  const [newDisplayName, setNewDisplayName] = useState("");
+  const [newRole, setNewRole] = useState<"VIEWER" | "OPERATOR" | "ADMIN">("OPERATOR");
+  const [newPassword, setNewPassword] = useState("");
+  const [creatingUser, setCreatingUser] = useState(false);
+
   useEffect(() => {
-    Promise.all([api.getConfig(), api.getAuthStatus(), api.getPlans().catch(() => null)])
-      .then(([cfg, auth, plansRes]) => {
+    Promise.all([
+      api.getConfig(),
+      api.getAuthStatus(),
+      api.getPlans().catch(() => null),
+      api.getUsers().catch(() => null),
+    ])
+      .then(([cfg, auth, plansRes, usersRes]) => {
         setConfig(cfg);
         setStationName(cfg.station_name);
         setLat(String(cfg.latitude));
@@ -54,6 +77,12 @@ export default function SettingsPage() {
         setWebhookUrl(cfg.alert_webhook_url || "");
         setActiveTier(cfg.subscription_tier || "COMMUNITY");
         if (plansRes) setPlans(plansRes.plans);
+        if (usersRes) {
+          setUsers(usersRes.users);
+          setUsersForbidden(false);
+        } else {
+          setUsersForbidden(true);
+        }
         setApiKey(getControlApiKey());
         setAuthEnforced(auth.control_auth_enforced);
       })
@@ -142,6 +171,42 @@ export default function SettingsPage() {
       );
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Failed to reset logs");
+    }
+  };
+
+  const handleCreateUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMsg(null);
+    setErr(null);
+    setCreatingUser(true);
+    try {
+      const created = await api.createUser({
+        username: newUsername.trim(),
+        display_name: newDisplayName.trim(),
+        role: newRole,
+        password: newPassword,
+      });
+      setUsers((prev) => [...prev, created]);
+      setNewUsername("");
+      setNewDisplayName("");
+      setNewPassword("");
+      setMsg(`Created ${created.role} operator '${created.username}'.`);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Failed to create operator account");
+    } finally {
+      setCreatingUser(false);
+    }
+  };
+
+  const handleDeleteUser = async (userId: number, uname: string) => {
+    setMsg(null);
+    setErr(null);
+    try {
+      await api.deleteUser(userId);
+      setUsers((prev) => prev.filter((u) => u.id !== userId));
+      setMsg(`Removed operator account '${uname}'.`);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Failed to delete operator account");
     }
   };
 
@@ -468,6 +533,117 @@ export default function SettingsPage() {
           </div>
         </section>
       )}
+
+      {/* Lab Operator Accounts (RBAC) */}
+      <section className="rounded-xl liquid-glass p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold text-white flex items-center gap-2">
+              <Users className="h-4 w-4 text-[#B8860B]" aria-hidden="true" />
+              Lab Operator Accounts &amp; RBAC Audit Trail
+            </h2>
+            <p className="text-xs text-slate-400">
+              Attribute every manual slew, emergency stop, calibration, and fault acknowledgement to a named account.
+            </p>
+          </div>
+          <span className="rounded-full bg-[#8F00FF]/25 px-2.5 py-0.5 text-[11px] font-semibold text-[#FBBF24]">
+            {usersForbidden ? "Admin Auth Required" : `${users.length} Account(s)`}
+          </span>
+        </div>
+
+        {usersForbidden ? (
+          <div className="liquid-glass-tile p-4 text-xs text-slate-300">
+            Admin credentials are required to list or provision operator accounts. Sign in on{" "}
+            <Link href="/login" className="text-[#FBBF24] underline">
+              Operator Login
+            </Link>{" "}
+            as an <strong>ADMIN</strong> (e.g., <code>admin</code>) to manage shared lab accounts.
+          </div>
+        ) : (
+          <div className="grid gap-5 md:grid-cols-2">
+            <div className="space-y-2">
+              {users.map((u) => (
+                <div
+                  key={u.id}
+                  className="liquid-glass-tile flex items-center justify-between gap-2 px-3 py-2 text-xs"
+                >
+                  <div>
+                    <div className="font-semibold text-white">
+                      {u.display_name}{" "}
+                      <span className="font-mono text-slate-400">(@{u.username})</span>
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      Role:{" "}
+                      <span className="font-semibold text-[#FBBF24]">{u.role}</span> • Last login:{" "}
+                      {u.last_login_at ? `${u.last_login_at.slice(0, 19)}Z` : "Never"}
+                    </div>
+                  </div>
+                  {u.username !== "admin" && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteUser(u.id, u.username)}
+                      className="rounded border border-rose-500/40 bg-rose-500/10 px-2 py-1 text-[11px] text-rose-300 hover:bg-rose-500/20"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            <form onSubmit={handleCreateUser} className="liquid-glass-tile p-4 space-y-3">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                <UserPlus className="h-3.5 w-3.5 text-[#B8860B]" aria-hidden="true" />
+                Provision Operator Account
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  placeholder="Username (e.g. alice)"
+                  value={newUsername}
+                  onChange={(e) => setNewUsername(e.target.value)}
+                  className="liquid-input px-2.5 py-1.5 text-xs"
+                  required
+                />
+                <input
+                  type="text"
+                  placeholder="Display Name"
+                  value={newDisplayName}
+                  onChange={(e) => setNewDisplayName(e.target.value)}
+                  className="liquid-input px-2.5 py-1.5 text-xs"
+                  required
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <select
+                  value={newRole}
+                  onChange={(e) => setNewRole(e.target.value as "VIEWER" | "OPERATOR" | "ADMIN")}
+                  className="liquid-input px-2.5 py-1.5 text-xs"
+                >
+                  <option value="VIEWER">VIEWER (Read-Only)</option>
+                  <option value="OPERATOR">OPERATOR (Slew &amp; Ack)</option>
+                  <option value="ADMIN">ADMIN (Full Control)</option>
+                </select>
+                <input
+                  type="password"
+                  placeholder="Password (min 6 chars)"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  className="liquid-input px-2.5 py-1.5 text-xs"
+                  required
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={creatingUser}
+                className="w-full rounded-lg bg-[#8F00FF] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#B8860B] hover:text-black disabled:opacity-50"
+              >
+                {creatingUser ? "Creating..." : "Create Operator Account"}
+              </button>
+            </form>
+          </div>
+        )}
+      </section>
 
       <section className="rounded-xl liquid-glass p-5 border-rose-500/25 space-y-3">
         <h2 className="text-base font-semibold text-white flex items-center gap-2">

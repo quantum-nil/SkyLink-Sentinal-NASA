@@ -3,11 +3,18 @@
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Radio, Lock, Sparkles, ArrowRight, ShieldCheck, AlertTriangle } from "lucide-react";
-import { api, setControlApiKey } from "@/lib/api";
+import {
+  api,
+  setControlApiKey,
+  setOperatorName,
+  setOperatorRole,
+} from "@/lib/api";
 
 export default function LandingLoginPage() {
   const router = useRouter();
-  const [username, setUsername] = useState("operator");
+  const [authMethod, setAuthMethod] = useState<"account" | "apikey">("account");
+  const [username, setUsername] = useState("admin");
+  const [password, setPassword] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -21,21 +28,50 @@ export default function LandingLoginPage() {
     }
     setLoading(true);
     try {
+      if (authMethod === "account") {
+        if (!password) {
+          setError("Please enter your operator account password.");
+          setLoading(false);
+          return;
+        }
+        const res = await api.loginOperator(username.trim(), password);
+        setControlApiKey(res.token);
+        setOperatorName(res.username);
+        setOperatorRole(res.role);
+        if (typeof window !== "undefined") {
+          window.localStorage.setItem(
+            "skylink_session",
+            JSON.stringify({
+              mode: "operator",
+              username: res.username,
+              display_name: res.display_name,
+              role: res.role,
+              loggedInAt: new Date().toISOString(),
+            })
+          );
+          window.dispatchEvent(new Event("skylink-session-change"));
+        }
+        router.push("/");
+        return;
+      }
+
       const authStatus = await api.getAuthStatus();
       if (authStatus.control_auth_enforced && !apiKey.trim()) {
         setError("Control API Key is required because backend authentication is enforced.");
         setLoading(false);
         return;
       }
+      setOperatorName(username.trim());
       const verified = await api.verifyAuth(apiKey);
       setControlApiKey(apiKey);
+      setOperatorRole(verified.role || "operator");
       if (typeof window !== "undefined") {
         window.localStorage.setItem(
           "skylink_session",
           JSON.stringify({
             mode: "operator",
-            username: username.trim(),
-            role: verified.role || "admin",
+            username: verified.username || username.trim(),
+            role: verified.role || "operator",
             loggedInAt: new Date().toISOString(),
           })
         );
@@ -45,8 +81,10 @@ export default function LandingLoginPage() {
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Unable to reach backend API.";
       setError(
-        msg.includes("401") || msg.toLowerCase().includes("unauthorized")
-          ? "Invalid Control API Key. Check X-API-Key and try again."
+        msg.includes("401") || msg.toLowerCase().includes("unauthorized") || msg.toLowerCase().includes("invalid")
+          ? authMethod === "account"
+            ? "Invalid operator username or password."
+            : "Invalid Control API Key. Check X-API-Key and try again."
           : msg
       );
     } finally {
@@ -55,13 +93,16 @@ export default function LandingLoginPage() {
   };
 
   const handleDemoEntry = () => {
+    setControlApiKey("");
+    setOperatorName("exhibition-guest");
+    setOperatorRole("viewer");
     if (typeof window !== "undefined") {
       window.localStorage.setItem(
         "skylink_session",
         JSON.stringify({
           mode: "demo",
           username: "Exhibition Guest",
-          role: "demo",
+          role: "viewer",
           loggedInAt: new Date().toISOString(),
         })
       );
@@ -86,11 +127,43 @@ export default function LandingLoginPage() {
       <div className="grid w-full gap-6 md:grid-cols-2">
         {/* Operator Login Panel */}
         <section className="rounded-xl liquid-glass p-6 space-y-5">
-          <div className="flex items-center gap-2.5 border-b border-white/10 pb-3">
-            <Lock className="h-5 w-5 text-[#B8860B]" aria-hidden="true" />
-            <div>
-              <h2 className="text-base font-semibold text-white">Operator Login</h2>
-              <p className="text-xs text-slate-400">Live ground-station &amp; hardware control</p>
+          <div className="flex items-center justify-between gap-2.5 border-b border-white/10 pb-3">
+            <div className="flex items-center gap-2.5">
+              <Lock className="h-5 w-5 text-[#B8860B]" aria-hidden="true" />
+              <div>
+                <h2 className="text-base font-semibold text-white">Operator Login (RBAC)</h2>
+                <p className="text-xs text-slate-400">Named audit attribution (Viewer / Operator / Admin)</p>
+              </div>
+            </div>
+            <div className="flex rounded-lg border border-white/10 bg-black/25 p-0.5 text-[11px]">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMethod("account");
+                  setError(null);
+                }}
+                className={`rounded-md px-2 py-1 font-medium transition ${
+                  authMethod === "account"
+                    ? "bg-[#8F00FF] text-white"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                Account
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMethod("apikey");
+                  setError(null);
+                }}
+                className={`rounded-md px-2 py-1 font-medium transition ${
+                  authMethod === "apikey"
+                    ? "bg-[#8F00FF] text-white"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                API Key
+              </button>
             </div>
           </div>
 
@@ -109,19 +182,39 @@ export default function LandingLoginPage() {
               />
             </div>
 
-            <div>
-              <label htmlFor="login-key" className="block text-xs font-medium text-slate-200">
-                Control API Key <span className="text-slate-400">(optional in local mode)</span>
-              </label>
-              <input
-                id="login-key"
-                type="password"
-                placeholder="Enter X-API-Key if auth is enforced"
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                className="liquid-input mt-1 w-full px-3 py-2 text-sm placeholder:text-slate-400"
-              />
-            </div>
+            {authMethod === "account" ? (
+              <div>
+                <label htmlFor="login-password" className="block text-xs font-medium text-slate-200">
+                  Account Password
+                </label>
+                <input
+                  id="login-password"
+                  type="password"
+                  placeholder="Default admin password: skylink-admin"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="liquid-input mt-1 w-full px-3 py-2 text-sm placeholder:text-slate-400"
+                  required
+                />
+                <p className="mt-1 text-[11px] text-slate-400">
+                  Manage lab operator accounts (`VIEWER`, `OPERATOR`, `ADMIN`) in Settings.
+                </p>
+              </div>
+            ) : (
+              <div>
+                <label htmlFor="login-key" className="block text-xs font-medium text-slate-200">
+                  Control API Key <span className="text-slate-400">(optional in local mode)</span>
+                </label>
+                <input
+                  id="login-key"
+                  type="password"
+                  placeholder="Enter X-API-Key if auth is enforced"
+                  value={apiKey}
+                  onChange={(e) => setApiKey(e.target.value)}
+                  className="liquid-input mt-1 w-full px-3 py-2 text-sm placeholder:text-slate-400"
+                />
+              </div>
+            )}
 
             {error && (
               <div role="alert" className="flex items-center gap-2 rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs text-rose-200">

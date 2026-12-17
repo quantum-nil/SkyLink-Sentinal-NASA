@@ -20,6 +20,42 @@ export function setControlApiKey(key: string): void {
   }
 }
 
+export function getOperatorName(): string {
+  if (typeof window !== "undefined") {
+    const stored = window.localStorage.getItem("skylink_operator_name");
+    if (stored !== null && stored.trim() !== "") return stored.trim();
+  }
+  return "";
+}
+
+export function setOperatorName(name: string): void {
+  if (typeof window !== "undefined") {
+    if (name.trim()) {
+      window.localStorage.setItem("skylink_operator_name", name.trim());
+    } else {
+      window.localStorage.removeItem("skylink_operator_name");
+    }
+  }
+}
+
+export function getOperatorRole(): string {
+  if (typeof window !== "undefined") {
+    const stored = window.localStorage.getItem("skylink_operator_role");
+    if (stored !== null && stored.trim() !== "") return stored.trim();
+  }
+  return "operator";
+}
+
+export function setOperatorRole(role: string): void {
+  if (typeof window !== "undefined") {
+    if (role.trim()) {
+      window.localStorage.setItem("skylink_operator_role", role.trim().toLowerCase());
+    } else {
+      window.localStorage.removeItem("skylink_operator_role");
+    }
+  }
+}
+
 export interface SatelliteSummary {
   norad_id: number;
   name: string;
@@ -261,7 +297,52 @@ export interface SystemEvent {
   input_values: Record<string, unknown> | null;
   output_values: Record<string, unknown> | null;
   data_source: string;
+  actor_username?: string;
+  actor_role?: string;
   is_simulated: boolean;
+}
+
+export interface OperatorUser {
+  id: number;
+  username: string;
+  display_name: string;
+  role: "VIEWER" | "OPERATOR" | "ADMIN";
+  is_active: boolean;
+  created_at: string;
+  last_login_at: string | null;
+}
+
+export interface SdrTelemetryPayload {
+  frequency_mhz: number;
+  snr_db: number;
+  rssi_dbm: number;
+  eb_n0_db?: number | null;
+  bandwidth_khz?: number | null;
+  bitrate_kbps?: number | null;
+  noise_floor_dbm?: number | null;
+  doppler_measured_khz?: number | null;
+  norad_id?: number | null;
+  spectrum_bins_dbm?: number[] | null;
+  receiver_name?: string;
+}
+
+export interface SdrTelemetryRecord {
+  id: number;
+  timestamp: string;
+  norad_id: number | null;
+  frequency_mhz: number;
+  snr_db: number;
+  eb_n0_db: number | null;
+  rssi_dbm: number;
+  noise_floor_dbm: number | null;
+  doppler_measured_khz: number | null;
+  predicted_fspl_db: number | null;
+  predicted_rain_fade_db: number | null;
+  link_quality: string;
+  spectrum_bins_dbm: number[] | null;
+  receiver_name: string;
+  operator_username: string;
+  data_source: string;
 }
 
 export interface ReportsSummary {
@@ -316,12 +397,14 @@ export interface StationConfig {
 
 async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
   const apiKey = getControlApiKey();
+  const opName = getOperatorName();
   const res = await fetch(`${API}${path}`, {
     ...init,
     cache: "no-store",
     headers: {
       "Content-Type": "application/json",
       ...(apiKey ? { "X-API-Key": apiKey } : {}),
+      ...(opName ? { "X-Operator-Name": opName } : {}),
       ...(init?.headers || {}),
     },
   });
@@ -334,11 +417,41 @@ async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   getAuthStatus: () =>
-    fetchJson<{ control_auth_enforced: boolean; rbac_enabled?: boolean }>("/api/auth/status"),
+    fetchJson<{ control_auth_enforced: boolean; rbac_enabled?: boolean; users_count?: number }>(
+      "/api/auth/status"
+    ),
   getPlans: () => fetchJson<SaasPlansResponse>("/api/plans"),
+  loginOperator: (username: string, password: string) =>
+    fetchJson<{
+      authenticated: boolean;
+      token: string;
+      username: string;
+      display_name: string;
+      role: string;
+      timestamp: string;
+    }>("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ username, password }),
+    }),
+  getUsers: () => fetchJson<{ users: OperatorUser[]; count: number }>("/api/users"),
+  createUser: (payload: {
+    username: string;
+    display_name: string;
+    role: "VIEWER" | "OPERATOR" | "ADMIN";
+    password: string;
+  }) =>
+    fetchJson<OperatorUser>("/api/users", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  deleteUser: (userId: number) =>
+    fetchJson<{ status: string; id: number; username: string }>(`/api/users/${userId}`, {
+      method: "DELETE",
+    }),
   verifyAuth: (candidateKey?: string) =>
     fetchJson<{
       authenticated: boolean;
+      username?: string;
       role: string;
       control_auth_enforced: boolean;
       timestamp: string;
@@ -370,6 +483,16 @@ export const api = {
       sdr: Record<string, unknown>;
       timestamp: string;
     }>("/api/hardware/sensors"),
+  postSdrTelemetry: (payload: SdrTelemetryPayload) =>
+    fetchJson<{ status: string; sdr: SdrTelemetryRecord & { derived_link_quality?: string } }>(
+      "/api/hardware/sdr-telemetry",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    ),
+  getSdrHistory: (limit = 40) =>
+    fetchJson<{ history: SdrTelemetryRecord[] }>(`/api/hardware/sdr-history?limit=${limit}`),
   getWsTelemetryUrl: () => {
     if (!API) {
       const origin =
@@ -519,16 +642,25 @@ export const api = {
         actuator_status: string | null;
         link_quality: string | null;
         acknowledged: boolean;
+        acknowledged_by?: string | null;
         data_source: string;
         is_simulated: boolean;
       }>;
     }>(`/api/diagnosis/history?limit=${limit}`),
-  getEvents: (eventType = "ALL", severity = "ALL", limit = 200) =>
-    fetchJson<{ events: SystemEvent[] }>(
-      `/api/events?event_type=${encodeURIComponent(eventType)}&severity=${encodeURIComponent(severity)}&limit=${limit}`
-    ),
-  getExportCsvUrl: (eventType = "ALL", severity = "ALL") =>
-    `${API}/api/events/export?event_type=${encodeURIComponent(eventType)}&severity=${encodeURIComponent(severity)}`,
+  getEvents: (eventType = "ALL", severity = "ALL", limit = 200, actor = "") => {
+    const q = new URLSearchParams({
+      event_type: eventType,
+      severity,
+      limit: String(limit),
+    });
+    if (actor.trim()) q.set("actor", actor.trim());
+    return fetchJson<{ events: SystemEvent[] }>(`/api/events?${q.toString()}`);
+  },
+  getExportCsvUrl: (eventType = "ALL", severity = "ALL", actor = "") => {
+    const q = new URLSearchParams({ event_type: eventType, severity });
+    if (actor.trim()) q.set("actor", actor.trim());
+    return `${API}/api/events/export?${q.toString()}`;
+  },
   getReportsSummary: () => fetchJson<ReportsSummary>("/api/reports/summary"),
   getSlaScorecard: () => fetchJson<SlaScorecardResponse>("/api/reports/sla-scorecard"),
   getRoiReport: (params?: {

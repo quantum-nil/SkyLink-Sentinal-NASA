@@ -1,14 +1,18 @@
 # REST & WebSocket API Contract
 
-All control endpoints (`*`) enforce `X-API-Key` or `Authorization: Bearer <token>` when `CONTROL_API_KEY` is configured. If `OPERATOR_API_KEY` is also set, operator keys are permitted on standard control endpoints while administrator-only operations (`**`) require `CONTROL_API_KEY`.
+All control endpoints (`*`) enforce user RBAC bearer/API tokens (`/api/auth/login`), `CONTROL_API_KEY`, or `OPERATOR_API_KEY` via `X-API-Key` or `Authorization: Bearer <token>` when configured. Operator accounts carry one of three roles: `VIEWER` (read-only telemetry), `OPERATOR` (antenna control, SDR/IMU ingest, alert acknowledgment), or `ADMIN` (user provisioning & log reset `**`). Pass `X-Operator-Name` for named attribution in local open mode.
 
 ## System & Authentication
 
 | Method | Endpoint | Description |
 | --- | --- | --- |
 | `GET` | `/` | Service health, active station metadata, ESP32 & auth status |
-| `GET` | `/api/auth/status` | Check whether `CONTROL_API_KEY` and `OPERATOR_API_KEY` RBAC are active |
-| `POST` | `/api/auth/verify` | Verify `X-API-Key` / Bearer token server-side and return resolved role (`admin` / `operator`) |
+| `GET` | `/api/auth/status` | Check whether `CONTROL_API_KEY` and multi-user RBAC are active |
+| `POST` | `/api/auth/login` | Authenticate named operator account (`username`, `password`) and return per-user RBAC token |
+| `POST` | `/api/auth/verify` | Verify `X-API-Key` / Bearer token server-side and return resolved `username` & `role` |
+| `GET` | `/api/users` \*\* | List registered lab operator accounts (`VIEWER` / `OPERATOR` / `ADMIN`) |
+| `POST` | `/api/users` \*\* | Create a new operator account with hashed PBKDF2-SHA256 credentials |
+| `DELETE` | `/api/users/{user_id}` \*\* | Delete a non-self, non-final-admin operator account |
 | `GET` | `/api/plans` | Commercial SaaS tier definitions (`COMMUNITY`, `PRO`, `FLEET`) and active tier |
 | `GET` | `/api/config` | Read ground station configuration (`latitude`, `longitude`, offsets, `backlash_deg`, webhooks, failover policy) |
 | `PUT` | `/api/config` \* | Update ground station coordinates, RF defaults, `esp32_ip`, offsets, and `backlash_deg` |
@@ -45,7 +49,8 @@ All control endpoints (`*`) enforce `X-API-Key` or `Authorization: Bearer <token
 | Method | Endpoint | Description |
 | --- | --- | --- |
 | `POST` | `/api/hardware/imu-telemetry` \* | Ingest MPU-6050 IMU orientation (`az_deg`, `el_deg`, pitch/roll/yaw, `temp_c`) |
-| `POST` | `/api/hardware/sdr-telemetry` \* | Ingest RTL-SDR RF telemetry (`frequency_mhz`, `snr_db`, `rssi_dbm`, `doppler_measured_khz`) |
+| `POST` | `/api/hardware/sdr-telemetry` \* | Ingest RTL-SDR RF telemetry (`frequency_mhz`, `snr_db`, `eb_n0_db` / `bandwidth_khz`+`bitrate_kbps`, `rssi_dbm`, `noise_floor_dbm`, `doppler_measured_khz`, `spectrum_bins_dbm`) |
+| `GET` | `/api/hardware/sdr-history` | Retrieve persisted SDR RF & spectrum bridge frames (`limit`) with predicted FSPL & rain fade |
 | `GET` | `/api/hardware/sensors` | Latest IMU & SDR readings with freshness status and derived SDR link quality |
 
 ## Weather & Tropospheric Propagation
@@ -65,8 +70,8 @@ All control endpoints (`*`) enforce `X-API-Key` or `Authorization: Bearer <token
 | `POST` | `/api/diagnosis/{fault_id}/acknowledge` | Acknowledge fault alert and record resolution timestamp |
 | `GET` | `/api/diagnosis/history` | Recent fault diagnosis events (`limit`) |
 | `GET` | `/api/ai/predictive-maintenance` | Fit scikit-learn `IsolationForest` & compute pointing drift slope (`min 5 samples`) |
-| `GET` | `/api/events` | Filtered system operations audit log (`event_type`, `severity`, `limit`) |
-| `GET` | `/api/events/export` | Downloadable CSV export of system operations events |
+| `GET` | `/api/events` | Filtered system operations audit log (`event_type`, `severity`, `actor`, `limit`) with named operator attribution |
+| `GET` | `/api/events/export` | Downloadable CSV export of system operations events including `actor_username` & `actor_role` |
 | `POST` | `/api/alerts/test` \* | Dispatch a test `MISSION_ALERT` event and webhook check |
 | `POST` | `/api/alerts/evaluate-pre-aos` \* | Evaluate upcoming passes & drift anomalies and dispatch Pre-AOS webhook alerts |
 | `GET` | `/api/reports/summary` | Aggregate counts, average/max rain attenuation, and fault/event breakdowns |

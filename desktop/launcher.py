@@ -181,6 +181,7 @@ def main() -> int:
             "/api/reports/sla-scorecard",
             "/api/reports/roi",
             "/api/ai/predictive-maintenance",
+            "/api/hardware/sdr-history",
         )
         for route in get_routes:
             with urllib.request.urlopen(f"{base_url}{route}", timeout=5.0) as resp:
@@ -222,7 +223,7 @@ def main() -> int:
         import webview
 
         webview.create_window(
-            "SkyLink Sentinel — Ground Station Reliability",
+            "SkyLink Sentinel v2.0 — Ground Station Reliability",
             base_url,
             width=1400,
             height=900,

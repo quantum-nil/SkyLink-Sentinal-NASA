@@ -208,3 +208,25 @@ class MarketplaceBookingCreate(BaseModel):
     aos_utc: Optional[str] = None
     los_utc: Optional[str] = None
     requester: str = Field("Campus Lab", min_length=2, max_length=64)
+
+
+class UserLoginRequest(BaseModel):
+    username: str = Field(..., min_length=2, max_length=64)
+    password: str = Field(..., min_length=1, max_length=128)
+
+
+class UserCreateRequest(BaseModel):
+    username: str = Field(..., min_length=2, max_length=64)
+    display_name: str = Field(..., min_length=2, max_length=128)
+    role: str = Field("OPERATOR", description="VIEWER, OPERATOR, or ADMIN")
+    password: str = Field(..., min_length=4, max_length=128)
+
+
+class UserOut(BaseModel):
+    id: int
+    username: str
+    display_name: str
+    role: str
+    is_active: bool
+    created_at: str
+    last_login_at: Optional[str] = None

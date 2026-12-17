@@ -507,3 +507,135 @@ def test_saas_plans_and_tier_selection():
 
     # Restore default COMMUNITY tier
     client.put("/api/config", json={"subscription_tier": "COMMUNITY"})
+
+
+def test_rbac_multi_user_login_and_audit_trail():
+    import os
+
+    admin_pw = os.getenv("DEFAULT_ADMIN_PASSWORD", "skylink-admin")
+    login_res = client.post("/api/auth/login", json={"username": "admin", "password": admin_pw})
+    assert login_res.status_code == 200
+    admin_data = login_res.json()
+    assert admin_data["role"] == "admin"
+    admin_headers = {"X-API-Key": admin_data["token"]}
+
+    # Clean up leftovers if test DB persisted
+    existing = client.get("/api/users", headers=admin_headers)
+    assert existing.status_code == 200
+    for u in existing.json()["users"]:
+        if u["username"] in ("test_viewer", "test_operator"):
+            client.delete(f"/api/users/{u['id']}", headers=admin_headers)
+
+    v_res = client.post(
+        "/api/users",
+        headers=admin_headers,
+        json={
+            "username": "test_viewer",
+            "display_name": "Lab Viewer",
+            "role": "VIEWER",
+            "password": "viewer-pass-123",
+        },
+    )
+    assert v_res.status_code == 200
+    viewer_id = v_res.json()["id"]
+
+    o_res = client.post(
+        "/api/users",
+        headers=admin_headers,
+        json={
+            "username": "test_operator",
+            "display_name": "Lab Operator",
+            "role": "OPERATOR",
+            "password": "operator-pass-123",
+        },
+    )
+    assert o_res.status_code == 200
+    op_id = o_res.json()["id"]
+
+    v_login = client.post(
+        "/api/auth/login", json={"username": "test_viewer", "password": "viewer-pass-123"}
+    ).json()
+    o_login = client.post(
+        "/api/auth/login", json={"username": "test_operator", "password": "operator-pass-123"}
+    ).json()
+    viewer_headers = {"X-API-Key": v_login["token"]}
+    op_headers = {"X-API-Key": o_login["token"]}
+
+    # VIEWER cannot slew or list admin user directory
+    assert (
+        client.post(
+            "/api/antenna/move",
+            headers=viewer_headers,
+            json={"az": 100.0, "el": 45.0, "bypass_horizon_check": True},
+        ).status_code
+        == 403
+    )
+    assert client.get("/api/users", headers=viewer_headers).status_code == 403
+
+    # OPERATOR cannot manage users, CAN slew and acknowledge faults with attribution
+    assert client.get("/api/users", headers=op_headers).status_code == 403
+    slew = client.post(
+        "/api/antenna/move",
+        headers=op_headers,
+        json={"az": 105.0, "el": 50.0, "bypass_horizon_check": True},
+    )
+    assert slew.status_code == 200
+
+    fault = client.post(
+        "/api/diagnosis/run",
+        json={"target_az": 120.0, "actual_az": 132.0, "actuator_status": "STALLED", "is_test_injection": True},
+    ).json()
+    ack = client.post(f"/api/diagnosis/{fault['id']}/acknowledge", headers=op_headers)
+    assert ack.status_code == 200
+
+    hist = client.get("/api/diagnosis/history?limit=5").json()
+    acked_row = next(f for f in hist["faults"] if f["id"] == fault["id"])
+    assert acked_row["acknowledged_by"] == "test_operator"
+
+    ev_res = client.get("/api/events?actor=test_operator&limit=10").json()
+    assert len(ev_res["events"]) >= 2
+    assert all(e["actor_username"] == "test_operator" for e in ev_res["events"])
+
+    csv_res = client.get("/api/events/export?actor=test_operator")
+    assert csv_res.status_code == 200
+    assert "actor_username" in csv_res.text
+    assert "test_operator" in csv_res.text
+
+    # Clean up created accounts
+    assert client.delete(f"/api/users/{viewer_id}", headers=admin_headers).status_code == 200
+    assert client.delete(f"/api/users/{op_id}", headers=admin_headers).status_code == 200
+
+
+def test_sdr_bridge_eb_n0_and_spectrum_history():
+    res = client.post(
+        "/api/hardware/sdr-telemetry",
+        headers={"X-Operator-Name": "rf_engineer"},
+        json={
+            "frequency_mhz": 137.5,
+            "snr_db": 14.0,
+            "rssi_dbm": -85.0,
+            "bandwidth_khz": 36.0,
+            "bitrate_kbps": 9.6,
+            "doppler_measured_khz": -2.1,
+            "spectrum_bins_dbm": [-101.0, -82.0, -71.5, -84.0, -100.5],
+            "receiver_name": "RTL-SDR v4",
+        },
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["status"] == "RECORDED"
+    sdr = body["sdr"]
+    assert sdr["eb_n0_db"] == 19.74
+    assert sdr["noise_floor_dbm"] == -99.0
+    assert sdr["derived_link_quality"] == "HIGH"
+    assert sdr["spectrum_bins_dbm"] == [-101.0, -82.0, -71.5, -84.0, -100.5]
+    assert sdr["operator_username"] == "rf_engineer"
+
+    hist = client.get("/api/hardware/sdr-history?limit=10")
+    assert hist.status_code == 200
+    assert len(hist.json()["history"]) >= 1
+    assert hist.json()["history"][-1]["receiver_name"] == "RTL-SDR v4"
+
+    sensors = client.get("/api/hardware/sensors").json()
+    assert sensors["sdr"]["fresh"] is True
+    assert sensors["sdr"]["eb_n0_db"] == 19.74

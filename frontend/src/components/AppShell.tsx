@@ -45,7 +45,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     active: false,
     noradId: 25544,
   });
-  const [sessionMode, setSessionMode] = useState<{ mode: string; username: string } | null>(null);
+  const [sessionMode, setSessionMode] = useState<{
+    mode: string;
+    username: string;
+    role?: string;
+  } | null>(null);
 
   useEffect(() => {
     const readSession = () => {
@@ -239,7 +243,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           >
             <UserCheck className="h-3.5 w-3.5 text-[#B8860B]" aria-hidden="true" />
             <span className="hidden md:inline">
-              {sessionMode ? sessionMode.username : "Login / Demo"}
+              {sessionMode
+                ? `${sessionMode.username} (${(sessionMode.role || "operator").toUpperCase()})`
+                : "Login / Demo"}
             </span>
           </Link>
         </div>

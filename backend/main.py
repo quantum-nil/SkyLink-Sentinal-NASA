@@ -2,6 +2,7 @@ import asyncio
 import csv
 import io
 import json
+import math
 import os
 import secrets
 import uuid
@@ -13,7 +14,7 @@ import requests
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from ai_predictor import run_predictive_maintenance
@@ -22,15 +23,19 @@ from database import (
     GroundStationRecord,
     MotorEventRecord,
     ObservationRecord,
+    OperatorUserRecord,
     PassBookingRecord,
+    SdrTelemetryRecord,
     SessionLocal,
     SatelliteRecord,
     StationConfigRecord,
     SystemEventRecord,
     WeatherEventRecord,
     get_db,
+    hash_password,
     init_db,
     utc_now_iso,
+    verify_password,
 )
 from diagnosis import diagnose_link
 from models import (
@@ -46,6 +51,9 @@ from models import (
     PassesResponse,
     SatellitePositionResponse,
     StationConfigUpdate,
+    UserCreateRequest,
+    UserLoginRequest,
+    UserOut,
     WeatherAnalyzeRequest,
     WeatherAnalyzeResponse,
 )
@@ -148,6 +156,7 @@ def _execute_antenna_move(
     az: float,
     el: float,
     log_system_event: bool = True,
+    actor: Optional["AuthActor"] = None,
 ) -> dict:
     """Shared helper to map sky angles, command ESP32 if reachable, and log MotorEventRecord."""
     prev_az = _runtime_state.get("last_commanded_az")
@@ -214,6 +223,8 @@ def _execute_antenna_move(
             severity="INFO" if connected else "WARNING",
             input_values={"sky_az": az, "sky_el": el},
             output_values={"servo_az": servo_az, "servo_el": servo_el, "connected": connected},
+            actor_username=actor.username if actor else "system",
+            actor_role=actor.role.upper() if actor else "SYSTEM",
         )
 
     return {
@@ -335,7 +346,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="SkyLink Sentinel API",
     description="Satellite Ground Station Reliability, Orbit Tracking, ITU-R P.618 Weather Intelligence & Fault Diagnosis API",
-    version="1.0.0",
+    version="2.0.0",
     lifespan=lifespan,
 )
 
@@ -362,42 +373,69 @@ def _get_config(db: Session) -> StationConfigRecord:
     return cfg
 
 
-def _resolve_auth_role(
+class AuthActor:
+    def __init__(self, username: str, role: str) -> None:
+        self.username = username
+        self.role = role.lower()
+
+
+def _resolve_auth_actor(
     x_api_key: Optional[str] = Header(None, alias="X-API-Key"),
     authorization: Optional[str] = Header(None, alias="Authorization"),
-) -> str:
-    """Resolve authenticated role ('admin' or 'operator') when CONTROL_API_KEY is configured."""
+    x_operator_name: Optional[str] = Header(None, alias="X-Operator-Name"),
+    db: Session = Depends(get_db),
+) -> AuthActor:
+    """Resolve authenticated operator identity and role ('viewer', 'operator', 'admin')."""
     admin_key = os.getenv("CONTROL_API_KEY", "").strip()
     operator_key = os.getenv("OPERATOR_API_KEY", "").strip()
-    if not admin_key:
-        return "admin"
 
     provided = (x_api_key or "").strip()
     if not provided and authorization and authorization.lower().startswith("bearer "):
         provided = authorization[7:].strip()
 
-    if provided and secrets.compare_digest(provided, admin_key):
-        return "admin"
-    if provided and operator_key and secrets.compare_digest(provided, operator_key):
-        return "operator"
+    header_actor = (x_operator_name or "").strip()[:64]
 
-    raise HTTPException(
-        status_code=401,
-        detail="Unauthorized: valid X-API-Key or Bearer token required for control endpoints.",
-    )
+    if provided:
+        user = (
+            db.query(OperatorUserRecord)
+            .filter(OperatorUserRecord.api_token == provided, OperatorUserRecord.is_active.is_(True))
+            .first()
+        )
+        if user is not None:
+            return AuthActor(user.username, user.role.lower())
+        if admin_key and secrets.compare_digest(provided, admin_key):
+            return AuthActor(header_actor or "admin", "admin")
+        if operator_key and secrets.compare_digest(provided, operator_key):
+            return AuthActor(header_actor or "operator", "operator")
+
+    if admin_key:
+        raise HTTPException(
+            status_code=401,
+            detail="Unauthorized: valid operator token or X-API-Key required.",
+        )
+    return AuthActor(header_actor or "local-operator", "admin")
 
 
-def require_control_auth(role: str = Depends(_resolve_auth_role)) -> str:
-    return role
+def require_any_auth(actor: AuthActor = Depends(_resolve_auth_actor)) -> AuthActor:
+    return actor
 
 
-def require_admin_auth(role: str = Depends(_resolve_auth_role)) -> str:
-    if role != "admin":
+def require_control_auth(actor: AuthActor = Depends(_resolve_auth_actor)) -> AuthActor:
+    if actor.role == "viewer":
         raise HTTPException(
             status_code=403,
-            detail="Forbidden: administrator CONTROL_API_KEY required for this operation.",
+            detail="Forbidden: VIEWER accounts have read-only access and cannot control hardware.",
         )
-    return role
+    return actor
+
+
+def require_admin_auth(actor: AuthActor = Depends(_resolve_auth_actor)) -> AuthActor:
+    if actor.role != "admin":
+        raise HTTPException(
+            status_code=403,
+            detail="Forbidden: administrator role or CONTROL_API_KEY required for this operation.",
+        )
+    return actor
 
 
 def _log_system_event(
@@ -410,12 +448,16 @@ def _log_system_event(
     input_values: Optional[dict] = None,
     output_values: Optional[dict] = None,
     is_simulated: bool = False,
+    actor_username: str = "system",
+    actor_role: str = "SYSTEM",
 ) -> str:
     event_id = f"EVT-{uuid.uuid4().hex[:10].upper()}"
     rec = SystemEventRecord(
         event_id=event_id,
         timestamp=utc_now_iso(),
         event_type=event_type,
+        actor_username=actor_username,
+        actor_role=actor_role,
         input_values=json.dumps(input_values) if input_values is not None else None,
         output_values=json.dumps(output_values) if output_values is not None else None,
         diagnosis=diagnosis,
@@ -469,21 +511,140 @@ def home(db: Session = Depends(get_db)):
 
 
 @app.get("/api/auth/status")
-def get_auth_status():
+def get_auth_status(db: Session = Depends(get_db)):
     return {
         "control_auth_enforced": bool(os.getenv("CONTROL_API_KEY", "").strip()),
-        "rbac_enabled": bool(os.getenv("OPERATOR_API_KEY", "").strip()),
+        "rbac_enabled": True,
+        "users_count": db.query(OperatorUserRecord).count(),
     }
 
 
 @app.post("/api/auth/verify")
-def verify_auth(role: str = Depends(require_control_auth)):
+def verify_auth(actor: AuthActor = Depends(require_any_auth)):
     return {
         "authenticated": True,
-        "role": role,
+        "username": actor.username,
+        "role": actor.role,
         "control_auth_enforced": bool(os.getenv("CONTROL_API_KEY", "").strip()),
         "timestamp": utc_now_iso(),
     }
+
+
+@app.post("/api/auth/login")
+def login_operator(req: UserLoginRequest, db: Session = Depends(get_db)):
+    uname = req.username.strip().lower()
+    user = db.query(OperatorUserRecord).filter(OperatorUserRecord.username == uname).first()
+    if not user or not user.is_active or not verify_password(req.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Invalid username or password.")
+    user.last_login_at = utc_now_iso()
+    db.commit()
+    _log_system_event(
+        db,
+        event_type="AUTH_LOGIN",
+        description=f"Operator '{user.username}' ({user.role}) signed in.",
+        data_source="OPERATOR_AUTH",
+        actor_username=user.username,
+        actor_role=user.role.upper(),
+    )
+    return {
+        "authenticated": True,
+        "token": user.api_token,
+        "username": user.username,
+        "display_name": user.display_name,
+        "role": user.role.lower(),
+        "timestamp": utc_now_iso(),
+    }
+
+
+def _user_to_dict(u: OperatorUserRecord) -> dict:
+    return {
+        "id": u.id,
+        "username": u.username,
+        "display_name": u.display_name,
+        "role": u.role,
+        "is_active": bool(u.is_active),
+        "created_at": u.created_at,
+        "last_login_at": u.last_login_at,
+    }
+
+
+@app.get("/api/users")
+def list_operator_users(
+    db: Session = Depends(get_db),
+    _: AuthActor = Depends(require_admin_auth),
+):
+    rows = db.query(OperatorUserRecord).order_by(OperatorUserRecord.id.asc()).all()
+    return {"users": [_user_to_dict(u) for u in rows], "count": len(rows)}
+
+
+@app.post("/api/users", response_model=UserOut)
+def create_operator_user(
+    req: UserCreateRequest,
+    db: Session = Depends(get_db),
+    actor: AuthActor = Depends(require_admin_auth),
+):
+    uname = req.username.strip().lower()
+    if db.query(OperatorUserRecord).filter(OperatorUserRecord.username == uname).first():
+        raise HTTPException(status_code=409, detail=f"Username '{uname}' already exists.")
+    role_norm = req.role.strip().upper()
+    if role_norm not in {"VIEWER", "OPERATOR", "ADMIN"}:
+        raise HTTPException(status_code=400, detail="Role must be VIEWER, OPERATOR, or ADMIN.")
+
+    user = OperatorUserRecord(
+        username=uname,
+        display_name=req.display_name.strip(),
+        role=role_norm,
+        password_hash=hash_password(req.password),
+        api_token=f"skl_{secrets.token_hex(20)}",
+        is_active=True,
+        created_at=utc_now_iso(),
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    _log_system_event(
+        db,
+        event_type="USER_MANAGEMENT",
+        description=f"Admin '{actor.username}' created {role_norm} account '{uname}'.",
+        data_source="OPERATOR_AUTH",
+        actor_username=actor.username,
+        actor_role=actor.role.upper(),
+        output_values=_user_to_dict(user),
+    )
+    return _user_to_dict(user)
+
+
+@app.delete("/api/users/{user_id}")
+def delete_operator_user(
+    user_id: int,
+    db: Session = Depends(get_db),
+    actor: AuthActor = Depends(require_admin_auth),
+):
+    user = db.query(OperatorUserRecord).filter(OperatorUserRecord.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found.")
+    if user.username == actor.username:
+        raise HTTPException(status_code=400, detail="Cannot delete your own active account.")
+    if user.role == "ADMIN":
+        admin_count = (
+            db.query(OperatorUserRecord)
+            .filter(OperatorUserRecord.role == "ADMIN", OperatorUserRecord.is_active.is_(True))
+            .count()
+        )
+        if admin_count <= 1:
+            raise HTTPException(status_code=400, detail="Cannot delete the last active ADMIN account.")
+    uname = user.username
+    db.delete(user)
+    db.commit()
+    _log_system_event(
+        db,
+        event_type="USER_MANAGEMENT",
+        description=f"Admin '{actor.username}' deleted account '{uname}'.",
+        data_source="OPERATOR_AUTH",
+        actor_username=actor.username,
+        actor_role=actor.role.upper(),
+    )
+    return {"status": "DELETED", "id": user_id}
 
 
 @app.get("/api/plans")
@@ -707,8 +868,12 @@ def set_active_satellite(norad_id: int = Query(..., gt=0)):
     return {"active_norad_id": _runtime_state["active_norad_id"]}
 
 
-@app.post("/api/tracking/start", dependencies=[Depends(require_control_auth)])
-def start_tracking(norad_id: int = Query(...), db: Session = Depends(get_db)):
+@app.post("/api/tracking/start")
+def start_tracking(
+    norad_id: int = Query(...),
+    db: Session = Depends(get_db),
+    actor: AuthActor = Depends(require_control_auth),
+):
     cfg = _get_config(db)
     if not cfg.auto_tracking_enabled:
         raise HTTPException(status_code=409, detail="Auto-tracking is disabled by safety interlock. Re-enable in Fault Intelligence or Settings.")
@@ -724,37 +889,48 @@ def start_tracking(norad_id: int = Query(...), db: Session = Depends(get_db)):
     _log_system_event(
         db,
         event_type="SAT_PASS",
-        description=f"Started autonomous backend tracking for {pos['satellite']} (NORAD {norad_id}) at Az {pos['azimuth']}°, El {pos['elevation']}°.",
+        description=f"[{actor.username}] Started autonomous backend tracking for {pos['satellite']} (NORAD {norad_id}) at Az {pos['azimuth']}°, El {pos['elevation']}°.",
         data_source="CELESTRAK_SKYFIELD",
         input_values={"norad_id": norad_id},
         output_values={"azimuth": pos["azimuth"], "elevation": pos["elevation"]},
+        actor_username=actor.username,
+        actor_role=actor.role.upper(),
     )
     return {"tracking_active": True, "active_norad_id": norad_id, "position": pos}
 
 
-@app.post("/api/tracking/stop", dependencies=[Depends(require_control_auth)])
-def stop_tracking(db: Session = Depends(get_db)):
+@app.post("/api/tracking/stop")
+def stop_tracking(
+    db: Session = Depends(get_db),
+    actor: AuthActor = Depends(require_control_auth),
+):
     nid = _runtime_state["active_norad_id"]
     _runtime_state["tracking_active"] = False
     _log_system_event(
         db,
         event_type="TRACKING",
-        description=f"Stopped tracking NORAD {nid}.",
+        description=f"[{actor.username}] Stopped tracking NORAD {nid}.",
         data_source="SYSTEM",
         input_values={"norad_id": nid},
+        actor_username=actor.username,
+        actor_role=actor.role.upper(),
     )
     return {"tracking_active": False, "active_norad_id": nid}
 
 
-@app.post("/api/antenna/move", response_model=AntennaMoveResponse, dependencies=[Depends(require_control_auth)])
-def move_antenna(req: AntennaMoveRequest, db: Session = Depends(get_db)):
+@app.post("/api/antenna/move", response_model=AntennaMoveResponse)
+def move_antenna(
+    req: AntennaMoveRequest,
+    db: Session = Depends(get_db),
+    actor: AuthActor = Depends(require_control_auth),
+):
     cfg = _get_config(db)
     if not cfg.auto_tracking_enabled:
         raise HTTPException(status_code=409, detail="Hardware movement blocked: auto-tracking safety interlock is active.")
     if req.el <= 0 and not req.bypass_horizon_check:
         raise HTTPException(status_code=400, detail="Refusing to command antenna below horizon (El <= 0°).")
 
-    return _execute_antenna_move(db, cfg, req.az, req.el, log_system_event=True)
+    return _execute_antenna_move(db, cfg, req.az, req.el, log_system_event=True, actor=actor)
 
 
 @app.get("/api/antenna/status", response_model=AntennaStatusResponse)
@@ -857,13 +1033,14 @@ def get_antenna_history(limit: int = Query(40, ge=1, le=200), db: Session = Depe
     return {"history": history}
 
 
-@app.post("/api/antenna/calibrate", dependencies=[Depends(require_control_auth)])
+@app.post("/api/antenna/calibrate")
 def calibrate_antenna(
     az_offset_deg: float = Query(0.0, ge=-45.0, le=45.0),
     el_offset_deg: float = Query(0.0, ge=-45.0, le=45.0),
     backlash_deg: float = Query(0.0, ge=0.0, le=15.0),
     limit_switches_verified: bool = Query(False),
     db: Session = Depends(get_db),
+    actor: AuthActor = Depends(require_control_auth),
 ):
     cfg = _get_config(db)
     cfg.az_offset_deg = round(az_offset_deg, 2)
@@ -877,7 +1054,7 @@ def calibrate_antenna(
         db,
         event_type="CALIBRATION",
         description=(
-            f"Completed calibration wizard: Az={cfg.az_offset_deg}°, El={cfg.el_offset_deg}°, "
+            f"[{actor.username}] Completed calibration wizard: Az={cfg.az_offset_deg}°, El={cfg.el_offset_deg}°, "
             f"Backlash={cfg.backlash_deg}°, LimitSwitchesVerified={cfg.limit_switches_verified}."
         ),
         data_source="USER_CONFIG",
@@ -887,6 +1064,8 @@ def calibrate_antenna(
             "backlash_deg": cfg.backlash_deg,
             "limit_switches_verified": cfg.limit_switches_verified,
         },
+        actor_username=actor.username,
+        actor_role=actor.role.upper(),
     )
     return {
         "az_offset_deg": cfg.az_offset_deg,
@@ -897,8 +1076,11 @@ def calibrate_antenna(
     }
 
 
-@app.post("/api/antenna/emergency-stop", dependencies=[Depends(require_control_auth)])
-def emergency_stop(db: Session = Depends(get_db)):
+@app.post("/api/antenna/emergency-stop")
+def emergency_stop(
+    db: Session = Depends(get_db),
+    actor: AuthActor = Depends(require_control_auth),
+):
     cfg = _get_config(db)
     cfg.auto_tracking_enabled = False
     cfg.updated_at = utc_now_iso()
@@ -908,10 +1090,12 @@ def emergency_stop(db: Session = Depends(get_db)):
         db,
         event_type="RECOVERY",
         severity="CRITICAL",
-        description="Emergency Stop triggered: Auto-tracking disabled and hardware movement locked.",
+        description=f"[{actor.username}] Emergency Stop triggered: Auto-tracking disabled and hardware movement locked.",
         data_source="OPERATOR_ACTION",
+        actor_username=actor.username,
+        actor_role=actor.role.upper(),
     )
-    return {"auto_tracking_enabled": False, "tracking_active": False, "timestamp": utc_now_iso()}
+    return {"auto_tracking_enabled": False, "tracking_active": False, "triggered_by": actor.username, "timestamp": utc_now_iso()}
 
 
 @app.post("/api/weather/analyze", response_model=WeatherAnalyzeResponse)
@@ -1154,11 +1338,16 @@ def run_diagnosis(req: DiagnosisRunRequest, db: Session = Depends(get_db)):
 
 
 @app.post("/api/diagnosis/{fault_id}/acknowledge")
-def acknowledge_fault(fault_id: int, db: Session = Depends(get_db)):
+def acknowledge_fault(
+    fault_id: int,
+    db: Session = Depends(get_db),
+    actor: AuthActor = Depends(require_control_auth),
+):
     rec = db.query(FaultEventRecord).filter(FaultEventRecord.id == fault_id).first()
     if not rec:
         raise HTTPException(status_code=404, detail="Fault record not found")
     rec.acknowledged = True
+    rec.acknowledged_by = actor.username
     rec.acknowledged_at = utc_now_iso()
     db.commit()
     _log_system_event(
@@ -1166,10 +1355,17 @@ def acknowledge_fault(fault_id: int, db: Session = Depends(get_db)):
         event_type="RECOVERY",
         severity="INFO",
         diagnosis=rec.cause,
-        description=f"Operator acknowledged fault #{fault_id} ({rec.cause}).",
+        description=f"[{actor.username}] Acknowledged fault #{fault_id} ({rec.cause}).",
         data_source="OPERATOR_ACTION",
+        actor_username=actor.username,
+        actor_role=actor.role.upper(),
     )
-    return {"id": fault_id, "acknowledged": True, "acknowledged_at": rec.acknowledged_at}
+    return {
+        "id": fault_id,
+        "acknowledged": True,
+        "acknowledged_by": actor.username,
+        "acknowledged_at": rec.acknowledged_at,
+    }
 
 
 @app.get("/api/diagnosis/history")
@@ -1189,6 +1385,7 @@ def get_diagnosis_history(limit: int = Query(25, ge=1, le=200), db: Session = De
                 "actuator_status": r.actuator_status,
                 "link_quality": r.link_quality,
                 "acknowledged": r.acknowledged,
+                "acknowledged_by": getattr(r, "acknowledged_by", None),
                 "acknowledged_at": r.acknowledged_at,
                 "data_source": r.data_source,
                 "is_simulated": r.is_simulated,
@@ -1202,6 +1399,7 @@ def get_diagnosis_history(limit: int = Query(25, ge=1, le=200), db: Session = De
 def get_events(
     event_type: Optional[str] = Query(None),
     severity: Optional[str] = Query(None),
+    actor: Optional[str] = Query(None),
     limit: int = Query(100, ge=1, le=1000),
     db: Session = Depends(get_db),
 ):
@@ -1210,6 +1408,8 @@ def get_events(
         query = query.filter(SystemEventRecord.event_type == event_type)
     if severity and severity != "ALL":
         query = query.filter(SystemEventRecord.severity == severity)
+    if actor and actor != "ALL":
+        query = query.filter(SystemEventRecord.actor_username == actor)
     rows = query.order_by(SystemEventRecord.id.desc()).limit(limit).all()
     return {
         "events": [
@@ -1218,6 +1418,8 @@ def get_events(
                 "event_id": r.event_id,
                 "timestamp": r.timestamp,
                 "event_type": r.event_type,
+                "actor_username": getattr(r, "actor_username", None) or "system",
+                "actor_role": getattr(r, "actor_role", None) or "SYSTEM",
                 "severity": r.severity,
                 "diagnosis": r.diagnosis,
                 "description": r.description,
@@ -1235,6 +1437,7 @@ def get_events(
 def export_events_csv(
     event_type: Optional[str] = Query(None),
     severity: Optional[str] = Query(None),
+    actor: Optional[str] = Query(None),
     db: Session = Depends(get_db),
 ):
     query = db.query(SystemEventRecord)
@@ -1242,6 +1445,8 @@ def export_events_csv(
         query = query.filter(SystemEventRecord.event_type == event_type)
     if severity and severity != "ALL":
         query = query.filter(SystemEventRecord.severity == severity)
+    if actor and actor != "ALL":
+        query = query.filter(SystemEventRecord.actor_username == actor)
     rows = query.order_by(SystemEventRecord.id.desc()).all()
 
     buf = io.StringIO()
@@ -1251,6 +1456,8 @@ def export_events_csv(
             "event_id",
             "timestamp_utc",
             "event_type",
+            "actor_username",
+            "actor_role",
             "severity",
             "diagnosis",
             "description",
@@ -1266,6 +1473,8 @@ def export_events_csv(
                 r.event_id,
                 r.timestamp,
                 r.event_type,
+                getattr(r, "actor_username", None) or "system",
+                getattr(r, "actor_role", None) or "SYSTEM",
                 r.severity,
                 r.diagnosis or "",
                 r.description,
@@ -1773,8 +1982,12 @@ def get_config(db: Session = Depends(get_db)):
     }
 
 
-@app.put("/api/config", dependencies=[Depends(require_control_auth)])
-def update_config(req: StationConfigUpdate, db: Session = Depends(get_db)):
+@app.put("/api/config")
+def update_config(
+    req: StationConfigUpdate,
+    db: Session = Depends(get_db),
+    actor: AuthActor = Depends(require_control_auth),
+):
     cfg = _get_config(db)
     updates = req.model_dump(exclude_unset=True)
     if "subscription_tier" in updates and updates["subscription_tier"] is not None:
@@ -1800,9 +2013,11 @@ def update_config(req: StationConfigUpdate, db: Session = Depends(get_db)):
     _log_system_event(
         db,
         event_type="SYSTEM",
-        description="Updated ground station configuration.",
+        description=f"[{actor.username}] Updated ground station configuration.",
         data_source="USER_CONFIG",
         output_values=updates,
+        actor_username=actor.username,
+        actor_role=actor.role.upper(),
     )
     return get_config(db)
 
@@ -1815,6 +2030,8 @@ def _dispatch_mission_alert(
     title: str,
     message: str,
     details: Optional[dict] = None,
+    actor_username: Optional[str] = None,
+    actor_role: Optional[str] = None,
 ) -> dict:
     """Persist a MISSION_ALERT audit event and optionally post JSON webhook to Slack/Discord/HTTP."""
     webhook_url = (getattr(cfg, "alert_webhook_url", "") or "").strip()
@@ -1855,6 +2072,8 @@ def _dispatch_mission_alert(
             "webhook_status_code": webhook_status_code,
             "webhook_error": webhook_error,
         },
+        actor_username=actor_username,
+        actor_role=actor_role,
     )
     return {
         "event_id": event_id,
@@ -1869,8 +2088,11 @@ def _dispatch_mission_alert(
     }
 
 
-@app.post("/api/alerts/test", dependencies=[Depends(require_control_auth)])
-def send_test_alert(db: Session = Depends(get_db)):
+@app.post("/api/alerts/test")
+def send_test_alert(
+    db: Session = Depends(get_db),
+    actor: AuthActor = Depends(require_control_auth),
+):
     cfg = _get_config(db)
     return _dispatch_mission_alert(
         db,
@@ -1880,15 +2102,18 @@ def send_test_alert(db: Session = Depends(get_db)):
         title="Test Mission Alert",
         message=f"Webhook connectivity check from {cfg.station_name}.",
         details={"station_lat": cfg.latitude, "station_lon": cfg.longitude},
+        actor_username=actor.username,
+        actor_role=actor.role,
     )
 
 
-@app.post("/api/alerts/evaluate-pre-aos", dependencies=[Depends(require_control_auth)])
+@app.post("/api/alerts/evaluate-pre-aos")
 def evaluate_pre_aos_alerts(
     norad_id: Optional[int] = Query(None),
     hours_ahead: int = Query(24, ge=6, le=72),
     frequency_ghz: Optional[float] = Query(None, gt=0.1, le=100.0),
     db: Session = Depends(get_db),
+    actor: AuthActor = Depends(require_control_auth),
 ):
     cfg = _get_config(db)
     target_norad = norad_id or _runtime_state["active_norad_id"]
@@ -1914,6 +2139,8 @@ def evaluate_pre_aos_alerts(
                     title=f"RED Pass Alert ({sched['satellite']})",
                     message=al["advice"],
                     details={"pass_id": al["pass_id"], "attenuation_db": al["attenuation_db"]},
+                    actor_username=actor.username,
+                    actor_role=actor.role,
                 )
             )
 
@@ -1928,6 +2155,8 @@ def evaluate_pre_aos_alerts(
                 title="Predictive Maintenance Anomaly",
                 message=ai["maintenance_recommendation"],
                 details={"anomaly_score": ai.get("latest_anomaly_score")},
+                actor_username=actor.username,
+                actor_role=actor.role,
             )
         )
 
@@ -1940,14 +2169,18 @@ def evaluate_pre_aos_alerts(
     }
 
 
-@app.post("/api/system/reset-logs", dependencies=[Depends(require_admin_auth)])
-def reset_operation_logs(db: Session = Depends(get_db)):
-    """Clear recorded telemetry/event tables (keeps station config & cached TLEs) and log reset."""
+@app.post("/api/system/reset-logs")
+def reset_operation_logs(
+    db: Session = Depends(get_db),
+    actor: AuthActor = Depends(require_admin_auth),
+):
+    """Clear recorded telemetry/event tables (keeps station config, users & cached TLEs) and log reset."""
     deleted = {
         "observations": db.query(ObservationRecord).delete(),
         "motor_events": db.query(MotorEventRecord).delete(),
         "weather_events": db.query(WeatherEventRecord).delete(),
         "fault_events": db.query(FaultEventRecord).delete(),
+        "sdr_events": db.query(SdrTelemetryRecord).delete(),
         "system_events": db.query(SystemEventRecord).delete(),
     }
     db.commit()
@@ -1955,9 +2188,11 @@ def reset_operation_logs(db: Session = Depends(get_db)):
         db,
         event_type="RECOVERY",
         severity="WARNING",
-        description="Operator cleared historical telemetry and operations logs from Settings.",
+        description=f"[{actor.username}] Cleared historical telemetry and operations logs from Settings.",
         data_source="OPERATOR_ACTION",
         output_values=deleted,
+        actor_username=actor.username,
+        actor_role=actor.role.upper(),
     )
     return {"status": "RESET_COMPLETE", "deleted": deleted, "timestamp": utc_now_iso()}
 
@@ -1972,14 +2207,25 @@ class ImuTelemetryPayload(BaseModel):
 
 
 class SdrTelemetryPayload(BaseModel):
-    frequency_mhz: float
-    snr_db: float
-    rssi_dbm: float
+    frequency_mhz: float = Field(..., gt=0.1, le=100000.0)
+    snr_db: float = Field(..., ge=-40.0, le=80.0)
+    rssi_dbm: float = Field(..., ge=-170.0, le=30.0)
+    eb_n0_db: Optional[float] = Field(None, ge=-40.0, le=80.0)
+    noise_floor_dbm: Optional[float] = Field(None, ge=-170.0, le=0.0)
+    bandwidth_khz: Optional[float] = Field(None, gt=0.0, le=50000.0)
+    bitrate_kbps: Optional[float] = Field(None, gt=0.0, le=100000.0)
     doppler_measured_khz: Optional[float] = None
+    norad_id: Optional[int] = None
+    spectrum_bins_dbm: Optional[list[float]] = None
+    receiver_name: str = Field("RTL-SDR", min_length=1, max_length=64)
 
 
-@app.post("/api/hardware/imu-telemetry", dependencies=[Depends(require_control_auth)])
-def post_imu_telemetry(payload: ImuTelemetryPayload, db: Session = Depends(get_db)):
+@app.post("/api/hardware/imu-telemetry")
+def post_imu_telemetry(
+    payload: ImuTelemetryPayload,
+    db: Session = Depends(get_db),
+    actor: AuthActor = Depends(require_control_auth),
+):
     data = payload.model_dump()
     data["timestamp"] = utc_now_iso()
     data["data_source"] = "MPU6050_IMU"
@@ -1987,27 +2233,144 @@ def post_imu_telemetry(payload: ImuTelemetryPayload, db: Session = Depends(get_d
     _log_system_event(
         db,
         event_type="HARDWARE",
-        description=f"MPU-6050 IMU orientation received: Az={payload.az_deg:.1f}°, El={payload.el_deg:.1f}°.",
+        description=f"[{actor.username}] MPU-6050 IMU orientation received: Az={payload.az_deg:.1f}°, El={payload.el_deg:.1f}°.",
         data_source="MPU6050_IMU",
         output_values=data,
+        actor_username=actor.username,
+        actor_role=actor.role.upper(),
     )
     return {"status": "RECORDED", "imu": data}
 
 
-@app.post("/api/hardware/sdr-telemetry", dependencies=[Depends(require_control_auth)])
-def post_sdr_telemetry(payload: SdrTelemetryPayload, db: Session = Depends(get_db)):
-    data = payload.model_dump()
-    data["timestamp"] = utc_now_iso()
-    data["data_source"] = "RTL_SDR"
+@app.post("/api/hardware/sdr-telemetry")
+def post_sdr_telemetry(
+    payload: SdrTelemetryPayload,
+    db: Session = Depends(get_db),
+    actor: AuthActor = Depends(require_control_auth),
+):
+    cfg = _get_config(db)
+    now_iso = utc_now_iso()
+    target_nid = payload.norad_id or _runtime_state["active_norad_id"]
+
+    eb_n0 = payload.eb_n0_db
+    if eb_n0 is None and payload.bandwidth_khz and payload.bitrate_kbps:
+        eb_n0 = round(payload.snr_db + 10.0 * math.log10(payload.bandwidth_khz / payload.bitrate_kbps), 2)
+    elif eb_n0 is not None:
+        eb_n0 = round(eb_n0, 2)
+
+    noise_floor = (
+        round(payload.noise_floor_dbm, 2)
+        if payload.noise_floor_dbm is not None
+        else round(payload.rssi_dbm - payload.snr_db, 2)
+    )
+
+    predicted_fspl_db = None
+    cached_sat = db.query(SatelliteRecord).filter(SatelliteRecord.norad_id == target_nid).first()
+    if cached_sat is not None:
+        try:
+            pos = calculate_position(
+                db,
+                norad_id=target_nid,
+                latitude=cfg.latitude,
+                longitude=cfg.longitude,
+                elevation_m=cfg.elevation_m,
+                frequency_ghz=max(0.1, payload.frequency_mhz / 1000.0),
+            )
+            predicted_fspl_db = pos.get("fspl_db")
+        except Exception:
+            predicted_fspl_db = None
+
+    latest_wx = db.query(WeatherEventRecord).order_by(WeatherEventRecord.id.desc()).first()
+    predicted_rain_fade_db = latest_wx.attenuation_db if latest_wx else None
+
+    bins = payload.spectrum_bins_dbm[:128] if payload.spectrum_bins_dbm else None
+    link_quality = _derive_sdr_link_quality({"snr_db": payload.snr_db}) or "UNKNOWN"
+
+    rec = SdrTelemetryRecord(
+        timestamp=now_iso,
+        norad_id=target_nid,
+        frequency_mhz=round(payload.frequency_mhz, 4),
+        snr_db=round(payload.snr_db, 2),
+        eb_n0_db=eb_n0,
+        rssi_dbm=round(payload.rssi_dbm, 2),
+        noise_floor_dbm=noise_floor,
+        doppler_measured_khz=(
+            round(payload.doppler_measured_khz, 3) if payload.doppler_measured_khz is not None else None
+        ),
+        predicted_fspl_db=predicted_fspl_db,
+        predicted_rain_fade_db=predicted_rain_fade_db,
+        link_quality=link_quality,
+        spectrum_bins_json=json.dumps(bins) if bins is not None else None,
+        receiver_name=payload.receiver_name,
+        data_source="RTL_SDR",
+        operator_username=actor.username,
+    )
+    db.add(rec)
+    db.commit()
+    db.refresh(rec)
+
+    data = {
+        "id": rec.id,
+        "timestamp": now_iso,
+        "norad_id": target_nid,
+        "frequency_mhz": rec.frequency_mhz,
+        "snr_db": rec.snr_db,
+        "eb_n0_db": rec.eb_n0_db,
+        "rssi_dbm": rec.rssi_dbm,
+        "noise_floor_dbm": rec.noise_floor_dbm,
+        "doppler_measured_khz": rec.doppler_measured_khz,
+        "predicted_fspl_db": rec.predicted_fspl_db,
+        "predicted_rain_fade_db": rec.predicted_rain_fade_db,
+        "derived_link_quality": link_quality,
+        "spectrum_bins_dbm": bins,
+        "receiver_name": rec.receiver_name,
+        "data_source": "RTL_SDR",
+        "operator_username": actor.username,
+    }
     _runtime_state["last_sdr_telemetry"] = data
     _log_system_event(
         db,
         event_type="HARDWARE",
-        description=f"RTL-SDR RF telemetry: SNR={payload.snr_db:.1f} dB, RSSI={payload.rssi_dbm:.1f} dBm @ {payload.frequency_mhz:.3f} MHz.",
+        description=(
+            f"[{actor.username}] {rec.receiver_name} RF telemetry: SNR={rec.snr_db:.1f} dB"
+            + (f", Eb/N0={rec.eb_n0_db:.1f} dB" if rec.eb_n0_db is not None else "")
+            + f", RSSI={rec.rssi_dbm:.1f} dBm @ {rec.frequency_mhz:.3f} MHz."
+        ),
         data_source="RTL_SDR",
-        output_values=data,
+        output_values={k: v for k, v in data.items() if k != "spectrum_bins_dbm"},
+        actor_username=actor.username,
+        actor_role=actor.role.upper(),
     )
     return {"status": "RECORDED", "sdr": data}
+
+
+@app.get("/api/hardware/sdr-history")
+def get_sdr_history(limit: int = Query(40, ge=1, le=200), db: Session = Depends(get_db)):
+    rows = db.query(SdrTelemetryRecord).order_by(SdrTelemetryRecord.id.desc()).limit(limit).all()
+    rows.reverse()
+    return {
+        "history": [
+            {
+                "id": r.id,
+                "timestamp": r.timestamp,
+                "norad_id": r.norad_id,
+                "frequency_mhz": r.frequency_mhz,
+                "snr_db": r.snr_db,
+                "eb_n0_db": r.eb_n0_db,
+                "rssi_dbm": r.rssi_dbm,
+                "noise_floor_dbm": r.noise_floor_dbm,
+                "doppler_measured_khz": r.doppler_measured_khz,
+                "predicted_fspl_db": r.predicted_fspl_db,
+                "predicted_rain_fade_db": r.predicted_rain_fade_db,
+                "link_quality": r.link_quality,
+                "spectrum_bins_dbm": json.loads(r.spectrum_bins_json) if r.spectrum_bins_json else None,
+                "receiver_name": r.receiver_name,
+                "operator_username": r.operator_username,
+                "data_source": r.data_source,
+            }
+            for r in rows
+        ]
+    }
 
 
 @app.get("/api/hardware/sensors")
@@ -2083,7 +2446,7 @@ def update_station_marketplace_listing(
     station_id: int,
     req: MarketplaceListingUpdate,
     db: Session = Depends(get_db),
-    _: str = Depends(require_control_auth),
+    actor: AuthActor = Depends(require_control_auth),
 ):
     st = db.query(GroundStationRecord).filter(GroundStationRecord.id == station_id).first()
     if not st:
@@ -2102,6 +2465,8 @@ def update_station_marketplace_listing(
         ),
         data_source="FLEET_MARKETPLACE",
         output_values=_station_to_dict(st),
+        actor_username=actor.username,
+        actor_role=actor.role,
     )
     return _station_to_dict(st)
 
@@ -2156,7 +2521,7 @@ def list_marketplace_bookings(limit: int = Query(25, ge=1, le=200), db: Session 
 def create_marketplace_booking(
     req: MarketplaceBookingCreate,
     db: Session = Depends(get_db),
-    _: str = Depends(require_control_auth),
+    actor: AuthActor = Depends(require_control_auth),
 ):
     st = db.query(GroundStationRecord).filter(GroundStationRecord.id == req.station_id).first()
     if not st:
@@ -2201,6 +2566,8 @@ def create_marketplace_booking(
             "pass_fee_usd": pass_fee,
             "platform_fee_usd": platform_fee,
         },
+        actor_username=actor.username,
+        actor_role=actor.role,
     )
     return {
         "id": rec.id,
@@ -2222,7 +2589,7 @@ def create_marketplace_booking(
 def create_fleet_station(
     req: GroundStationCreate,
     db: Session = Depends(get_db),
-    _: None = Depends(require_control_auth),
+    actor: AuthActor = Depends(require_control_auth),
 ):
     code_norm = req.code.strip().upper()
     existing = db.query(GroundStationRecord).filter(GroundStationRecord.code == code_norm).first()
@@ -2256,6 +2623,8 @@ def create_fleet_station(
         description=f"Added ground station {station.code} ({station.name}) at {station.latitude:.4f}, {station.longitude:.4f}",
         data_source="USER_INPUT",
         input_values=_station_to_dict(station),
+        actor_username=actor.username,
+        actor_role=actor.role,
     )
     return _station_to_dict(station)
 
@@ -2264,7 +2633,7 @@ def create_fleet_station(
 def delete_fleet_station(
     station_id: int,
     db: Session = Depends(get_db),
-    _: None = Depends(require_control_auth),
+    actor: AuthActor = Depends(require_control_auth),
 ):
     station = db.query(GroundStationRecord).filter(GroundStationRecord.id == station_id).first()
     if not station:
@@ -2284,6 +2653,8 @@ def delete_fleet_station(
         description=f"Removed ground station {info['code']} ({info['name']})",
         data_source="USER_INPUT",
         input_values=info,
+        actor_username=actor.username,
+        actor_role=actor.role,
     )
     return {"status": "DELETED", "id": station_id}
 
@@ -2292,7 +2663,7 @@ def delete_fleet_station(
 def activate_fleet_station(
     station_id: int,
     db: Session = Depends(get_db),
-    _: None = Depends(require_control_auth),
+    actor: AuthActor = Depends(require_control_auth),
 ):
     target = db.query(GroundStationRecord).filter(GroundStationRecord.id == station_id).first()
     if not target:
@@ -2325,6 +2696,8 @@ def activate_fleet_station(
         data_source="FLEET_ORCHESTRATOR",
         input_values={"from_station": prev_active.code if prev_active else None, "to_station": target.code},
         output_values=_station_to_dict(target),
+        actor_username=actor.username,
+        actor_role=actor.role,
     )
     return {
         "status": "ACTIVATED",
@@ -2490,11 +2863,12 @@ def get_fleet_network_status(
     }
 
 
-@app.post("/api/fleet/auto-failover", dependencies=[Depends(require_control_auth)])
+@app.post("/api/fleet/auto-failover")
 def evaluate_rain_fade_failover(
     norad_id: int = Query(25544, gt=0),
     execute: bool = Query(False, description="Force failover execution if recommended"),
     db: Session = Depends(get_db),
+    actor: AuthActor = Depends(require_control_auth),
 ):
     cfg = _get_config(db)
     threshold_db = float(getattr(cfg, "failover_attenuation_threshold_db", 8.0) or 8.0)
@@ -2542,7 +2916,7 @@ def evaluate_rain_fade_failover(
             "timestamp": utc_now_iso(),
         }
 
-    activate_fleet_station(station_id=best["id"], db=db)
+    activate_fleet_station(station_id=best["id"], db=db, actor=actor)
     _log_system_event(
         db,
         event_type="AUTO_FAILOVER",
@@ -2551,6 +2925,8 @@ def evaluate_rain_fade_failover(
         data_source="FAILOVER_POLICY_ENGINE",
         input_values={"norad_id": norad_id, "threshold_db": threshold_db},
         output_values={"from_station": active["code"], "to_station": best["code"]},
+        actor_username=actor.username,
+        actor_role=actor.role,
     )
     alert = _dispatch_mission_alert(
         db,
@@ -2560,6 +2936,8 @@ def evaluate_rain_fade_failover(
         title=f"Automated Failover {active['code']} -> {best['code']}",
         message=reason,
         details={"norad_id": norad_id, "from": active["code"], "to": best["code"]},
+        actor_username=actor.username,
+        actor_role=actor.role,
     )
     return {
         "status": "EXECUTED",

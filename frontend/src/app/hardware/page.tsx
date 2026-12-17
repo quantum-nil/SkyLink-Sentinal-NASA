@@ -12,18 +12,21 @@ import {
   CheckCircle2,
   AlertTriangle,
   Activity,
+  Radio,
 } from "lucide-react";
 import {
   ResponsiveContainer,
   LineChart,
   Line,
+  BarChart,
+  Bar,
   XAxis,
   YAxis,
   CartesianGrid,
   Tooltip,
   Legend,
 } from "recharts";
-import { api, AntennaStatus } from "@/lib/api";
+import { api, AntennaStatus, SdrTelemetryRecord } from "@/lib/api";
 import { AzimuthPolarGauge, ElevationSemiGauge } from "@/components/ServoGauges";
 
 const AntennaDish3D = dynamic(
@@ -54,10 +57,28 @@ export default function HardwareMonitoringPage() {
   const [gaugeMode, setGaugeMode] = useState<"2D" | "3D">("3D");
   const [error, setError] = useState<string | null>(null);
 
+  const [sdrHistory, setSdrHistory] = useState<SdrTelemetryRecord[]>([]);
+  const [sdrFreqMhz, setSdrFreqMhz] = useState<string>("137.500");
+  const [sdrSnrDb, setSdrSnrDb] = useState<string>("14.2");
+  const [sdrRssiDbm, setSdrRssiDbm] = useState<string>("-86.5");
+  const [sdrBwKhz, setSdrBwKhz] = useState<string>("36.0");
+  const [sdrBitrateKbps, setSdrBitrateKbps] = useState<string>("9.6");
+  const [sdrDopplerKhz, setSdrDopplerKhz] = useState<string>("-2.45");
+  const [sdrReceiver, setSdrReceiver] = useState<string>("RTL-SDR v4");
+  const [sdrBinsInput, setSdrBinsInput] = useState<string>(
+    "-102,-101,-100,-99,-97,-91,-78,-72,-79,-93,-98,-100,-101,-102"
+  );
+  const [sdrSubmitting, setSdrSubmitting] = useState<boolean>(false);
+
   const pollStatus = useCallback(async () => {
     try {
-      const [s, hist] = await Promise.all([api.getAntennaStatus(), api.getAntennaHistory(40)]);
+      const [s, hist, sdrRes] = await Promise.all([
+        api.getAntennaStatus(),
+        api.getAntennaHistory(40),
+        api.getSdrHistory(30).catch(() => ({ history: [] as SdrTelemetryRecord[] })),
+      ]);
       setStatus(s);
+      setSdrHistory(sdrRes.history);
       if (!calSyncedRef.current) {
         setAzOffset(s.calibration_az_offset);
         setElOffset(s.calibration_el_offset);
@@ -663,6 +684,294 @@ export default function HardwareMonitoringPage() {
             </ResponsiveContainer>
           </div>
         )}
+      </section>
+
+      {/* SDR / RF Spectrum & SNR Bridge */}
+      <section className="rounded-xl liquid-glass p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold text-white flex items-center gap-2">
+              <Radio className="h-4 w-4 text-[#B8860B]" aria-hidden="true" />
+              SDR / RF Spectrum &amp; SNR Bridge
+            </h2>
+            <p className="text-xs text-slate-400">
+              Closes the loop between predicted FSPL + ITU-R P.618 link budget and real RTL-SDR / beacon receiver SNR &amp; Eb/N0 measurements.
+            </p>
+          </div>
+          <span className="text-xs text-slate-400">
+            {sdrHistory.length} persisted SDR frame(s)
+          </span>
+        </div>
+
+        {(() => {
+          const latestSdr = sdrHistory.length > 0 ? sdrHistory[sdrHistory.length - 1] : null;
+          const sdrChartData = sdrHistory.map((item) => ({
+            time: item.timestamp.slice(11, 19),
+            snr_db: item.snr_db,
+            eb_n0_db: item.eb_n0_db,
+          }));
+          const spectrumBins = (latestSdr?.spectrum_bins_dbm || []).map((pwr, idx) => ({
+            bin: `B${idx + 1}`,
+            dbm: pwr,
+          }));
+
+          const handleIngestSdr = async (e: React.FormEvent) => {
+            e.preventDefault();
+            setError(null);
+            setActionMsg(null);
+            setSdrSubmitting(true);
+            try {
+              const parsedBins = sdrBinsInput
+                .split(",")
+                .map((v) => Number(v.trim()))
+                .filter((v) => Number.isFinite(v));
+              const res = await api.postSdrTelemetry({
+                frequency_mhz: Number(sdrFreqMhz),
+                snr_db: Number(sdrSnrDb),
+                rssi_dbm: Number(sdrRssiDbm),
+                bandwidth_khz: Number(sdrBwKhz) > 0 ? Number(sdrBwKhz) : undefined,
+                bitrate_kbps: Number(sdrBitrateKbps) > 0 ? Number(sdrBitrateKbps) : undefined,
+                doppler_measured_khz: Number.isFinite(Number(sdrDopplerKhz))
+                  ? Number(sdrDopplerKhz)
+                  : undefined,
+                spectrum_bins_dbm: parsedBins.length > 0 ? parsedBins : undefined,
+                receiver_name: sdrReceiver.trim() || "RTL-SDR",
+              });
+              setActionMsg(
+                `Recorded SDR RF frame: SNR ${res.sdr.snr_db} dB` +
+                  (res.sdr.eb_n0_db !== null ? `, Eb/N0 ${res.sdr.eb_n0_db} dB` : "") +
+                  ` (${res.sdr.link_quality || res.sdr.derived_link_quality || "OK"}).`
+              );
+              await pollStatus();
+            } catch (err) {
+              setError(err instanceof Error ? err.message : "Failed to ingest SDR frame");
+            } finally {
+              setSdrSubmitting(false);
+            }
+          };
+
+          return (
+            <div className="space-y-4">
+              {latestSdr ? (
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                  <div className="liquid-glass-tile p-3">
+                    <div className="text-[11px] text-slate-400">Measured SNR</div>
+                    <div className="text-lg font-bold font-mono text-emerald-300">
+                      {latestSdr.snr_db.toFixed(1)} dB
+                    </div>
+                  </div>
+                  <div className="liquid-glass-tile p-3">
+                    <div className="text-[11px] text-slate-400">Derived Eb/N0</div>
+                    <div className="text-lg font-bold font-mono text-[#FBBF24]">
+                      {latestSdr.eb_n0_db !== null ? `${latestSdr.eb_n0_db.toFixed(1)} dB` : "N/A"}
+                    </div>
+                  </div>
+                  <div className="liquid-glass-tile p-3">
+                    <div className="text-[11px] text-slate-400">RSSI / Noise Floor</div>
+                    <div className="text-sm font-bold font-mono text-white">
+                      {latestSdr.rssi_dbm.toFixed(1)} /{" "}
+                      {latestSdr.noise_floor_dbm !== null
+                        ? `${latestSdr.noise_floor_dbm.toFixed(1)} dBm`
+                        : "N/A"}
+                    </div>
+                  </div>
+                  <div className="liquid-glass-tile p-3">
+                    <div className="text-[11px] text-slate-400">Predicted FSPL</div>
+                    <div className="text-sm font-bold font-mono text-sky-300">
+                      {latestSdr.predicted_fspl_db !== null
+                        ? `${latestSdr.predicted_fspl_db.toFixed(1)} dB`
+                        : "N/A"}
+                    </div>
+                  </div>
+                  <div className="liquid-glass-tile p-3">
+                    <div className="text-[11px] text-slate-400">Measured Doppler</div>
+                    <div className="text-sm font-bold font-mono text-purple-300">
+                      {latestSdr.doppler_measured_khz !== null
+                        ? `${latestSdr.doppler_measured_khz.toFixed(2)} kHz`
+                        : "N/A"}
+                    </div>
+                  </div>
+                  <div className="liquid-glass-tile p-3">
+                    <div className="text-[11px] text-slate-400">Link Quality / Actor</div>
+                    <div className="text-xs font-bold font-mono text-white">
+                      {latestSdr.link_quality} ({latestSdr.operator_username})
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="liquid-glass-tile p-4 text-xs text-slate-300">
+                  Waiting for RTL-SDR / beacon receiver telemetry on{" "}
+                  <code className="text-[#FBBF24]">POST /api/hardware/sdr-telemetry</code>. Submit a
+                  receiver frame below or stream from your Python SDR bridge.
+                </div>
+              )}
+
+              {sdrChartData.length > 0 && (
+                <div className="grid gap-4 lg:grid-cols-2">
+                  <div className="h-56 w-full liquid-glass-tile p-3">
+                    <div className="text-xs font-semibold text-slate-300 mb-2">
+                      Measured SNR vs Eb/N0 History (dB)
+                    </div>
+                    <ResponsiveContainer width="100%" height="88%">
+                      <LineChart data={sdrChartData}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#000370" />
+                        <XAxis dataKey="time" stroke="#94a3b8" fontSize={10} />
+                        <YAxis stroke="#94a3b8" fontSize={10} unit=" dB" />
+                        <Tooltip
+                          contentStyle={{
+                            backgroundColor: "#000000",
+                            borderColor: "#8F00FF",
+                            color: "#f8fafc",
+                          }}
+                        />
+                        <Legend />
+                        <Line
+                          type="monotone"
+                          dataKey="snr_db"
+                          name="SNR (dB)"
+                          stroke="#34d399"
+                          strokeWidth={2}
+                          dot={false}
+                        />
+                        <Line
+                          type="monotone"
+                          dataKey="eb_n0_db"
+                          name="Eb/N0 (dB)"
+                          stroke="#FBBF24"
+                          strokeWidth={2}
+                          dot={false}
+                        />
+                      </LineChart>
+                    </ResponsiveContainer>
+                  </div>
+
+                  <div className="h-56 w-full liquid-glass-tile p-3">
+                    <div className="text-xs font-semibold text-slate-300 mb-2">
+                      Latest RF Spectrum FFT Bins (dBm) — {latestSdr?.frequency_mhz.toFixed(3)} MHz
+                    </div>
+                    {spectrumBins.length === 0 ? (
+                      <div className="flex h-[85%] items-center justify-center text-xs text-slate-400">
+                        No FFT spectrum_bins_dbm attached to latest SDR frame.
+                      </div>
+                    ) : (
+                      <ResponsiveContainer width="100%" height="88%">
+                        <BarChart data={spectrumBins}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="#000370" />
+                          <XAxis dataKey="bin" stroke="#94a3b8" fontSize={10} />
+                          <YAxis stroke="#94a3b8" fontSize={10} unit=" dBm" />
+                          <Tooltip
+                            contentStyle={{
+                              backgroundColor: "#000000",
+                              borderColor: "#8F00FF",
+                              color: "#f8fafc",
+                            }}
+                          />
+                          <Bar dataKey="dbm" name="Power (dBm)" fill="#8F00FF" radius={[4, 4, 0, 0]} />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <form onSubmit={handleIngestSdr} className="liquid-glass-tile p-4 space-y-3">
+                <div className="text-xs font-semibold text-white">
+                  Ingest SDR / Beacon Receiver Frame (Manual Verification or RF Bridge)
+                </div>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
+                  <div>
+                    <label className="block text-[11px] text-slate-400">Freq (MHz)</label>
+                    <input
+                      type="number"
+                      step="0.001"
+                      value={sdrFreqMhz}
+                      onChange={(e) => setSdrFreqMhz(e.target.value)}
+                      className="liquid-input mt-1 w-full px-2 py-1 text-xs font-mono"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-400">SNR (dB)</label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      value={sdrSnrDb}
+                      onChange={(e) => setSdrSnrDb(e.target.value)}
+                      className="liquid-input mt-1 w-full px-2 py-1 text-xs font-mono"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-400">RSSI (dBm)</label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      value={sdrRssiDbm}
+                      onChange={(e) => setSdrRssiDbm(e.target.value)}
+                      className="liquid-input mt-1 w-full px-2 py-1 text-xs font-mono"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-400">BW (kHz)</label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      value={sdrBwKhz}
+                      onChange={(e) => setSdrBwKhz(e.target.value)}
+                      className="liquid-input mt-1 w-full px-2 py-1 text-xs font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-400">Bitrate (kbps)</label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      value={sdrBitrateKbps}
+                      onChange={(e) => setSdrBitrateKbps(e.target.value)}
+                      className="liquid-input mt-1 w-full px-2 py-1 text-xs font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-400">Doppler (kHz)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={sdrDopplerKhz}
+                      onChange={(e) => setSdrDopplerKhz(e.target.value)}
+                      className="liquid-input mt-1 w-full px-2 py-1 text-xs font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-400">Receiver</label>
+                    <input
+                      type="text"
+                      value={sdrReceiver}
+                      onChange={(e) => setSdrReceiver(e.target.value)}
+                      className="liquid-input mt-1 w-full px-2 py-1 text-xs"
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <input
+                    type="text"
+                    placeholder="Optional comma-separated FFT bins (dBm), e.g. -102,-95,-78,-94,-101"
+                    value={sdrBinsInput}
+                    onChange={(e) => setSdrBinsInput(e.target.value)}
+                    className="liquid-input flex-1 px-2.5 py-1.5 text-xs font-mono"
+                  />
+                  <button
+                    type="submit"
+                    disabled={sdrSubmitting}
+                    className="rounded-lg bg-[#8F00FF] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#B8860B] hover:text-black disabled:opacity-50"
+                  >
+                    {sdrSubmitting ? "Uploading..." : "Ingest SDR Frame"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          );
+        })()}
       </section>
     </div>
   );

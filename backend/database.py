@@ -1,4 +1,6 @@
+import hashlib
 import os
+import secrets
 from datetime import datetime, timezone
 from sqlalchemy import (
     create_engine,
@@ -26,6 +28,23 @@ Base = declarative_base()
 
 def utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000).hex()
+    return f"pbkdf2_sha256${salt}${digest}"
+
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    try:
+        scheme, salt, expected = stored_hash.split("$", 2)
+        if scheme != "pbkdf2_sha256":
+            return False
+        actual = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000).hex()
+        return secrets.compare_digest(actual, expected)
+    except Exception:
+        return False
 
 
 class SatelliteRecord(Base):
@@ -109,6 +128,7 @@ class FaultEventRecord(Base):
     actuator_status = Column(String(32), nullable=True)
     link_quality = Column(String(32), nullable=True)
     acknowledged = Column(Boolean, default=False)
+    acknowledged_by = Column(String(64), nullable=True)
     acknowledged_at = Column(String(64), nullable=True)
     data_source = Column(String(64), default="FAULT_RULE_ENGINE")
     is_simulated = Column(Boolean, default=False)
@@ -121,6 +141,8 @@ class SystemEventRecord(Base):
     event_id = Column(String(64), unique=True, index=True, nullable=False)
     timestamp = Column(String(64), index=True, nullable=False)
     event_type = Column(String(64), index=True, nullable=False)
+    actor_username = Column(String(64), default="system")
+    actor_role = Column(String(32), default="SYSTEM")
     input_values = Column(Text, nullable=True)
     output_values = Column(Text, nullable=True)
     diagnosis = Column(String(128), nullable=True)
@@ -193,6 +215,41 @@ class PassBookingRecord(Base):
     created_at = Column(String(64), nullable=False)
 
 
+class OperatorUserRecord(Base):
+    __tablename__ = "operator_users"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    username = Column(String(64), unique=True, index=True, nullable=False)
+    display_name = Column(String(128), nullable=False)
+    role = Column(String(32), default="OPERATOR", nullable=False)  # VIEWER, OPERATOR, ADMIN
+    password_hash = Column(String(256), nullable=False)
+    api_token = Column(String(128), unique=True, index=True, nullable=False)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(String(64), nullable=False)
+    last_login_at = Column(String(64), nullable=True)
+
+
+class SdrTelemetryRecord(Base):
+    __tablename__ = "sdr_events"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    timestamp = Column(String(64), index=True, nullable=False)
+    norad_id = Column(Integer, nullable=True)
+    frequency_mhz = Column(Float, nullable=False)
+    snr_db = Column(Float, nullable=False)
+    eb_n0_db = Column(Float, nullable=True)
+    rssi_dbm = Column(Float, nullable=False)
+    noise_floor_dbm = Column(Float, nullable=True)
+    doppler_measured_khz = Column(Float, nullable=True)
+    predicted_fspl_db = Column(Float, nullable=True)
+    predicted_rain_fade_db = Column(Float, nullable=True)
+    link_quality = Column(String(32), nullable=False)
+    spectrum_bins_json = Column(Text, nullable=True)
+    receiver_name = Column(String(64), default="RTL-SDR")
+    data_source = Column(String(64), default="RTL_SDR")
+    operator_username = Column(String(64), default="system")
+
+
 def init_db():
     Base.metadata.create_all(bind=engine)
     # Safe additive column migrations for existing SQLite databases
@@ -242,6 +299,26 @@ def init_db():
                 conn.exec_driver_sql(
                     "ALTER TABLE ground_stations ADD COLUMN supported_bands VARCHAR(128) DEFAULT 'S-Band (2.2 GHz)'"
                 )
+            ev_cols = {
+                row[1]
+                for row in conn.exec_driver_sql("PRAGMA table_info(system_events)").fetchall()
+            }
+            if "actor_username" not in ev_cols:
+                conn.exec_driver_sql(
+                    "ALTER TABLE system_events ADD COLUMN actor_username VARCHAR(64) DEFAULT 'system'"
+                )
+            if "actor_role" not in ev_cols:
+                conn.exec_driver_sql(
+                    "ALTER TABLE system_events ADD COLUMN actor_role VARCHAR(32) DEFAULT 'SYSTEM'"
+                )
+            flt_cols = {
+                row[1]
+                for row in conn.exec_driver_sql("PRAGMA table_info(fault_events)").fetchall()
+            }
+            if "acknowledged_by" not in flt_cols:
+                conn.exec_driver_sql(
+                    "ALTER TABLE fault_events ADD COLUMN acknowledged_by VARCHAR(64)"
+                )
     db = SessionLocal()
     try:
         cfg = db.query(StationConfigRecord).filter(StationConfigRecord.id == 1).first()
@@ -273,6 +350,21 @@ def init_db():
                     frequency_ghz=cfg.default_frequency_ghz,
                     link_margin_db=cfg.default_link_margin_db,
                     esp32_ip=cfg.esp32_ip or "",
+                    is_active=True,
+                    created_at=utc_now_iso(),
+                )
+            )
+            db.commit()
+
+        if db.query(OperatorUserRecord).count() == 0:
+            default_pw = os.getenv("DEFAULT_ADMIN_PASSWORD", "skylink-admin")
+            db.add(
+                OperatorUserRecord(
+                    username="admin",
+                    display_name="Lab Administrator",
+                    role="ADMIN",
+                    password_hash=hash_password(default_pw),
+                    api_token=f"skl_{secrets.token_hex(20)}",
                     is_active=True,
                     created_at=utc_now_iso(),
                 )

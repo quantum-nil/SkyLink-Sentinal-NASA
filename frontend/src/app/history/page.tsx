@@ -30,6 +30,12 @@ const EVENT_TYPES = [
   "FAULT_DIAGNOSIS",
   "RECOVERY",
   "CALIBRATION",
+  "HARDWARE",
+  "AUTH_LOGIN",
+  "USER_MANAGEMENT",
+  "STATION_HANDOFF",
+  "AUTO_FAILOVER",
+  "MISSION_ALERT",
 ];
 
 const SEVERITIES = ["ALL", "INFO", "OK", "WARNING", "MEDIUM", "HIGH", "CRITICAL"];
@@ -38,6 +44,7 @@ export default function OperationsHistoryPage() {
   const [events, setEvents] = useState<SystemEvent[]>([]);
   const [eventType, setEventType] = useState<string>("ALL");
   const [severity, setSeverity] = useState<string>("ALL");
+  const [actorFilter, setActorFilter] = useState<string>("");
   const [chartMode, setChartMode] = useState<"2D" | "3D">("3D");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -46,14 +53,14 @@ export default function OperationsHistoryPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await api.getEvents(eventType, severity, 250);
+      const res = await api.getEvents(eventType, severity, 250, actorFilter);
       setEvents(res.events);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load operations history");
     } finally {
       setLoading(false);
     }
-  }, [eventType, severity]);
+  }, [eventType, severity, actorFilter]);
 
   useEffect(() => {
     let cancelled = false;
@@ -112,7 +119,7 @@ export default function OperationsHistoryPage() {
             Refresh
           </button>
           <a
-            href={api.getExportCsvUrl(eventType, severity)}
+            href={api.getExportCsvUrl(eventType, severity, actorFilter)}
             className="inline-flex items-center gap-1.5 rounded-lg bg-[#8F00FF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#B8860B]"
           >
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
@@ -265,6 +272,20 @@ export default function OperationsHistoryPage() {
             ))}
           </select>
         </div>
+
+        <div>
+          <label htmlFor="filter-actor" className="block text-xs text-slate-400 mb-1">
+            Operator
+          </label>
+          <input
+            id="filter-actor"
+            type="text"
+            placeholder="e.g. admin, operator"
+            value={actorFilter}
+            onChange={(e) => setActorFilter(e.target.value)}
+            className="liquid-input px-3 py-1.5 text-xs placeholder:text-slate-500"
+          />
+        </div>
       </div>
 
       {/* Events Table */}
@@ -282,6 +303,7 @@ export default function OperationsHistoryPage() {
                 <tr className="border-b border-slate-800 text-xs uppercase text-slate-400">
                   <th className="py-2.5 pr-4">Event ID</th>
                   <th className="py-2.5 pr-4">Timestamp (UTC)</th>
+                  <th className="py-2.5 pr-4">Operator</th>
                   <th className="py-2.5 pr-4">Type</th>
                   <th className="py-2.5 pr-4">Severity</th>
                   <th className="py-2.5 pr-4">Description</th>
@@ -295,6 +317,14 @@ export default function OperationsHistoryPage() {
                     <td className="py-2.5 pr-4 font-mono text-xs text-[#B8860B]">{ev.event_id}</td>
                     <td className="py-2.5 pr-4 font-mono text-xs text-slate-300">
                       {ev.timestamp.slice(0, 19)}Z
+                    </td>
+                    <td className="py-2.5 pr-4 text-xs">
+                      <span className="font-mono text-slate-200">{ev.actor_username || "system"}</span>
+                      {ev.actor_role && (
+                        <span className="ml-1.5 rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold text-[#B8860B]">
+                          {ev.actor_role}
+                        </span>
+                      )}
                     </td>
                     <td className="py-2.5 pr-4 text-xs font-semibold text-white">{ev.event_type}</td>
                     <td className="py-2.5 pr-4">
