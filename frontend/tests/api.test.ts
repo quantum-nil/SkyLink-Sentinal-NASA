@@ -1,0 +1,77 @@
+import { describe, it, beforeEach, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import { api, getControlApiKey, setControlApiKey } from "../src/lib/api.ts";
+
+describe("SkyLink frontend API client", () => {
+  const originalFetch = globalThis.fetch;
+  const originalWindow = (globalThis as Record<string, unknown>).window;
+
+  beforeEach(() => {
+    const store = new Map<string, string>();
+    (globalThis as Record<string, unknown>).window = {
+      localStorage: {
+        getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+        setItem: (k: string, v: string) => store.set(k, v),
+        removeItem: (k: string) => store.delete(k),
+      },
+    };
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    if (originalWindow === undefined) {
+      delete (globalThis as Record<string, unknown>).window;
+    } else {
+      (globalThis as Record<string, unknown>).window = originalWindow;
+    }
+  });
+
+  it("persists and clears control API key in localStorage", () => {
+    setControlApiKey("  my-secret-key  ");
+    assert.equal(getControlApiKey(), "my-secret-key");
+
+    setControlApiKey("   ");
+    assert.equal(getControlApiKey(), "");
+  });
+
+  it("builds WebSocket, CSV export, and weather-schedule URLs correctly", () => {
+    assert.equal(api.getWsTelemetryUrl(), "ws://127.0.0.1:8000/ws/telemetry");
+    assert.equal(
+      api.getExportCsvUrl("FAULT_DIAGNOSIS", "HIGH"),
+      "http://127.0.0.1:8000/api/events/export?event_type=FAULT_DIAGNOSIS&severity=HIGH"
+    );
+    assert.equal(
+      api.getTableExportCsvUrl("sla-postmortem"),
+      "http://127.0.0.1:8000/api/reports/export/sla-postmortem"
+    );
+  });
+
+  it("sends candidate X-API-Key header on verifyAuth and surfaces HTTP errors", async () => {
+    let capturedUrl = "";
+    let capturedHeaders: Record<string, string> = {};
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      capturedUrl = String(input);
+      capturedHeaders = (init?.headers as Record<string, string>) || {};
+      return new Response(
+        JSON.stringify({
+          authenticated: true,
+          role: "operator",
+          control_auth_enforced: true,
+          timestamp: "2026-12-17T00:00:00Z",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }) as typeof fetch;
+
+    const res = await api.verifyAuth("operator-key-123");
+    assert.equal(capturedUrl, "http://127.0.0.1:8000/api/auth/verify");
+    assert.equal(capturedHeaders["X-API-Key"], "operator-key-123");
+    assert.equal(res.role, "operator");
+
+    globalThis.fetch = (async () =>
+      new Response("Unauthorized", { status: 401 })) as typeof fetch;
+
+    await assert.rejects(() => api.verifyAuth("bad"), /Unauthorized/);
+  });
+});
