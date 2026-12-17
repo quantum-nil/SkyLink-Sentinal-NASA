@@ -113,6 +113,32 @@ def _match_forecast_hour(
     return best_pt
 
 
+def _get_fresh_sensor(key: str, max_age_sec: float = 60.0) -> Optional[dict]:
+    """Return cached runtime sensor dict if its UTC timestamp is within max_age_sec."""
+    reading = _runtime_state.get(key)
+    if not isinstance(reading, dict):
+        return None
+    ts = _parse_iso_dt(reading.get("timestamp"))
+    if ts is None:
+        return None
+    age_sec = (datetime.now(timezone.utc) - ts).total_seconds()
+    if age_sec > max_age_sec:
+        return None
+    return reading
+
+
+def _derive_sdr_link_quality(sdr: Optional[dict]) -> Optional[str]:
+    """Map RTL-SDR SNR (dB) to deterministic link_quality band."""
+    if not isinstance(sdr, dict) or sdr.get("snr_db") is None:
+        return None
+    snr = float(sdr["snr_db"])
+    if snr < 6.0:
+        return "LOW"
+    if snr < 12.0:
+        return "MEDIUM"
+    return "HIGH"
+
+
 def _execute_antenna_move(
     db: Session,
     cfg: StationConfigRecord,
@@ -154,12 +180,16 @@ def _execute_antenna_move(
             message = f"ESP32 unreachable at {esp_ip}: {exc}"
             data_source = "ESP32_TIMEOUT"
 
+    fresh_imu = _get_fresh_sensor("last_imu_telemetry", max_age_sec=30.0)
+    measured_az = round(float(fresh_imu["az_deg"]), 2) if fresh_imu and fresh_imu.get("az_deg") is not None else None
+    measured_el = round(float(fresh_imu["el_deg"]), 2) if fresh_imu and fresh_imu.get("el_deg") is not None else None
+
     motor_rec = MotorEventRecord(
         timestamp=now_iso,
         commanded_az=round(az, 2),
         commanded_el=round(el, 2),
-        measured_az=None,
-        measured_el=None,
+        measured_az=measured_az,
+        measured_el=measured_el,
         servo_az=servo_az,
         servo_el=servo_el,
         limit1=False,
@@ -973,25 +1003,41 @@ def get_latest_weather_analysis(db: Session = Depends(get_db)):
 def run_diagnosis(req: DiagnosisRunRequest, db: Session = Depends(get_db)):
     weather_risk = req.weather_risk
     attenuation_db = req.attenuation_db
+    actual_az = req.actual_az
+    actual_el = req.actual_el
+    link_quality = req.link_quality
 
-    # In live mode, automatically couple to the latest WeatherEventRecord in SQLite
-    if not req.is_test_injection and (weather_risk is None or attenuation_db is None):
-        latest_wx = db.query(WeatherEventRecord).order_by(WeatherEventRecord.id.desc()).first()
-        if latest_wx is not None:
-            if weather_risk is None:
-                weather_risk = latest_wx.risk
-            if attenuation_db is None:
-                attenuation_db = latest_wx.attenuation_db
+    # In live mode, automatically couple to SQLite WeatherEventRecord and fresh IMU/SDR telemetry
+    if not req.is_test_injection:
+        if weather_risk is None or attenuation_db is None:
+            latest_wx = db.query(WeatherEventRecord).order_by(WeatherEventRecord.id.desc()).first()
+            if latest_wx is not None:
+                if weather_risk is None:
+                    weather_risk = latest_wx.risk
+                if attenuation_db is None:
+                    attenuation_db = latest_wx.attenuation_db
+
+        if actual_az is None or actual_el is None:
+            fresh_imu = _get_fresh_sensor("last_imu_telemetry", max_age_sec=60.0)
+            if fresh_imu is not None:
+                if actual_az is None and fresh_imu.get("az_deg") is not None:
+                    actual_az = float(fresh_imu["az_deg"])
+                if actual_el is None and fresh_imu.get("el_deg") is not None:
+                    actual_el = float(fresh_imu["el_deg"])
+
+        if link_quality is None:
+            fresh_sdr = _get_fresh_sensor("last_sdr_telemetry", max_age_sec=60.0)
+            link_quality = _derive_sdr_link_quality(fresh_sdr)
 
     res = diagnose_link(
         target_az=req.target_az,
-        actual_az=req.actual_az,
+        actual_az=actual_az,
         target_el=req.target_el,
-        actual_el=req.actual_el,
+        actual_el=actual_el,
         weather_risk=weather_risk,
         attenuation_db=attenuation_db,
         actuator_status=req.actuator_status,
-        link_quality=req.link_quality,
+        link_quality=link_quality,
         is_test_injection=req.is_test_injection,
     )
 
@@ -1577,9 +1623,33 @@ def post_sdr_telemetry(payload: SdrTelemetryPayload, db: Session = Depends(get_d
 
 @app.get("/api/hardware/sensors")
 def get_hardware_sensors():
+    imu_raw = _runtime_state["last_imu_telemetry"]
+    sdr_raw = _runtime_state["last_sdr_telemetry"]
+    fresh_imu = _get_fresh_sensor("last_imu_telemetry", max_age_sec=60.0)
+    fresh_sdr = _get_fresh_sensor("last_sdr_telemetry", max_age_sec=60.0)
+
+    imu_out = (
+        {**imu_raw, "fresh": fresh_imu is not None}
+        if imu_raw
+        else {"status": "WAITING_FOR_SENSOR", "data_source": "MPU6050_IMU", "fresh": False}
+    )
+    sdr_out = (
+        {
+            **sdr_raw,
+            "fresh": fresh_sdr is not None,
+            "derived_link_quality": _derive_sdr_link_quality(sdr_raw),
+        }
+        if sdr_raw
+        else {
+            "status": "WAITING_FOR_SENSOR",
+            "data_source": "RTL_SDR",
+            "fresh": False,
+            "derived_link_quality": None,
+        }
+    )
     return {
-        "imu": _runtime_state["last_imu_telemetry"] or {"status": "WAITING_FOR_SENSOR", "data_source": "MPU6050_IMU"},
-        "sdr": _runtime_state["last_sdr_telemetry"] or {"status": "WAITING_FOR_SENSOR", "data_source": "RTL_SDR"},
+        "imu": imu_out,
+        "sdr": sdr_out,
         "timestamp": utc_now_iso(),
     }
 

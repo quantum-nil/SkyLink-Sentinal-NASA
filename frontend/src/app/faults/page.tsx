@@ -84,9 +84,10 @@ export default function FaultIntelligencePage() {
     setLoading(true);
     setError(null);
     try {
-      const [ant, latestWx] = await Promise.all([
+      const [ant, latestWx, sen] = await Promise.all([
         api.getAntennaStatus(),
         api.getLatestWeather(),
+        api.getHardwareSensors().catch(() => null),
       ]);
       if (latestWx.available && latestWx.latest) {
         setCoupledWeather({
@@ -104,15 +105,24 @@ export default function FaultIntelligencePage() {
         ? "FAULT"
         : "OK";
 
+      const imuFresh = Boolean(sen?.imu?.fresh);
+      const imuAz = imuFresh && typeof sen?.imu?.az_deg === "number" ? sen.imu.az_deg : null;
+      const imuEl = imuFresh && typeof sen?.imu?.el_deg === "number" ? sen.imu.el_deg : null;
+      const sdrFresh = Boolean(sen?.sdr?.fresh);
+      const sdrQuality =
+        sdrFresh && typeof sen?.sdr?.derived_link_quality === "string"
+          ? sen.sdr.derived_link_quality
+          : null;
+
       const diag = await api.runDiagnosis({
         target_az: ant.commanded_az,
-        actual_az: ant.measured_az,
+        actual_az: ant.measured_az ?? imuAz,
         target_el: ant.commanded_el,
-        actual_el: ant.measured_el,
+        actual_el: ant.measured_el ?? imuEl,
         actuator_status: actuatorStatus,
         weather_risk: latestWx.latest?.risk ?? null,
         attenuation_db: latestWx.latest?.attenuation_db ?? null,
-        link_quality: ant.connected ? "HIGH" : "UNKNOWN",
+        link_quality: sdrQuality ?? (ant.connected ? "HIGH" : "UNKNOWN"),
         is_test_injection: false,
       });
       setCurrent(diag);

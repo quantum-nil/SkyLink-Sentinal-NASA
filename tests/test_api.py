@@ -324,3 +324,42 @@ def test_config_exposes_backlash_and_motor_event_logs_mapped_servo_el():
     events = client.get("/api/events?event_type=MOTOR_MOVE&limit=5").json()["events"]
     assert len(events) >= 1
     assert events[0]["output_values"]["servo_el"] == expected_servo_el
+
+
+def test_imu_and_sdr_telemetry_couple_into_motor_history_and_diagnosis():
+    # Post fresh IMU & low-SNR SDR telemetry
+    assert client.post("/api/hardware/imu-telemetry", json={"az_deg": 180.2, "el_deg": 45.0}).status_code == 200
+    assert (
+        client.post(
+            "/api/hardware/sdr-telemetry",
+            json={"frequency_mhz": 137.1, "snr_db": 4.2, "rssi_dbm": -98.0},
+        ).status_code
+        == 200
+    )
+
+    sensors = client.get("/api/hardware/sensors").json()
+    assert sensors["imu"]["fresh"] is True
+    assert sensors["sdr"]["fresh"] is True
+    assert sensors["sdr"]["derived_link_quality"] == "LOW"
+
+    # Motor move records fresh IMU measured angles into MotorEventRecord history
+    assert client.post("/api/antenna/move", json={"az": 180.0, "el": 45.0}).status_code == 200
+    hist = client.get("/api/antenna/history?limit=1").json()["history"]
+    assert hist[-1]["measured_az"] == 180.2
+    assert hist[-1]["measured_el"] == 45.0
+
+    # Live diagnosis couples to fresh IMU + SDR without needing explicit link_quality/actual_az
+    diag = client.post(
+        "/api/diagnosis/run",
+        json={
+            "target_az": 180.0,
+            "target_el": 45.0,
+            "weather_risk": "LOW",
+            "attenuation_db": 0.2,
+            "actuator_status": "OK",
+            "is_test_injection": False,
+        },
+    ).json()
+    assert diag["evaluated_inputs"]["actual_az"] == 180.2
+    assert diag["evaluated_inputs"]["link_quality"] == "LOW"
+    assert diag["cause"] == "UNKNOWN"
