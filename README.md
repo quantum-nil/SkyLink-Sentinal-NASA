@@ -185,12 +185,12 @@ ESP32 Controller (Wi-Fi HTTP) ─┘     ├── satellite.py   (Skyfield + SG
 | **Frontend** | Next.js 16 (App Router, TypeScript), Tailwind CSS, Three.js / WebGL, Recharts, Lucide React |
 | **Design System** | Transparent Liquid Glassmorphism (`#000000` → `#000370` → `#8F00FF` → `#B8860B` → `#FFFFFF` left-to-right gradient), Sansation Font, Floating Bottom Dock |
 | **WebGL & 3D Twin** | Full-bleed GPU particle & fluid hero with 9 custom `.mp4` showcase loops, 3D Orbital Globe, 3D Hologram Pan-Tilt Antenna, 3D Sky Dome, 3D Telemetry Ribbon, 3D Weather Surface, and 3D Anomaly Landscape (with 2D/3D toggles) |
-| **Backend** | FastAPI, Python 3.12, SQLAlchemy, SQLite, scikit-learn (Isolation Forest), Multi-User RBAC (`Viewer` / `Operator` / `Admin`), API-key control gate & autonomous tracking loop |
+| **Backend** | FastAPI, Python 3.12, SQLAlchemy, SQLite, scikit-learn (Isolation Forest), SSOJet OIDC/PKCE SSO, Multi-User RBAC (`Viewer` / `Operator` / `Admin`), API-key control gate & autonomous tracking loop |
 | **Astrodynamics** | Skyfield + SGP4 with cached CelesTrak TLEs, Doppler shift, and Free-Space Path Loss (FSPL) |
 | **Propagation Model** | ITU-R P.838-3 & ITU-R P.618-13 (with ITU-R P.839-4 rain height) + Open-Meteo & live precipitation radar |
 | **Hardware & RF** | ESP32 DevKit (`firmware/skylink_esp32.ino`), `ESP32Servo`, dual limit switches, MPU-6050 IMU & RTL-SDR RF spectrum / `Eb/N0` bridge |
 | **Desktop & CI** | PyInstaller Windows `.exe` launcher (`desktop/launcher.py`, `desktop/build_exe.ps1`) + GitHub Release workflow |
-| **Testing** | Pytest (43 backend unit & integration tests) + Node native TypeScript tests (`frontend/tests/api.test.ts`) |
+| **Testing** | Pytest (44 backend unit & integration tests) + Node native TypeScript tests (`frontend/tests/api.test.ts`) |
 
 ### Implemented Dashboard Pages & Views
 1. **Mission Control (`/`)** — Full-bleed WebGL GPU particle & fluid hero with 9 custom `.mp4` tech cards and transparent glass status bar, plus satellite selector, live Az/El/Range/Altitude/Velocity/Doppler/FSPL, 3D Orbital Globe, 2D/3D Sky Dome, 2D/3D Hologram Pan-Tilt Antenna, tracking controls, live charts, and 24h upcoming passes.
@@ -200,7 +200,7 @@ ESP32 Controller (Wi-Fi HTTP) ─┘     ├── satellite.py   (Skyfield + SG
 5. **Hardware Monitoring (`/hardware`)** — Commanded vs. measured position, 2D servo gauges & 3D Hologram Antenna digital twin, limit switches, honest ESP32 disconnection state (*waiting for sensors*), manual jog sliders, 3-step Closed-Loop Calibration Wizard with backlash compensation, SDR RF spectrum & `Eb/N0` bridge, and Emergency Stop.
 6. **Fault Intelligence (`/faults`)** — Deterministic root-cause diagnosis + Isolation Forest anomaly scoring, 2D/3D anomaly landscape, severity, explanation, recommended action, outbound alert webhook dispatch, evaluated inputs transparency grid, acknowledgement, and `TEST_INJECTION` verification buttons for all 4 scenarios.
 7. **Operations History (`/history`) & Reports (`/reports`)** — Filterable RBAC-attributed audit log (`REAL` vs. `SIMULATED` badges), SLA Uptime Scorecard (Link Availability %, MTBF, MTTR), Automated Incident Post-Mortems, Station Readiness Score & printable SLA Certificate, Pass-Loss ROI & Cost-Savings Calculator, and **downloadable CSV/PDF reports**.
-8. **Station Settings (`/settings`), Help (`/help`) & Operator Login (`/login`)** — Station coordinates, ESP32 IP, outbound alert webhooks (Discord / Slack / Email / Webhook), Pre-AOS alerting, Commercial SaaS Tier showcase, scientific documentation, and multi-user RBAC (`Viewer` / `Operator` / `Admin`) / Exhibition Demo login.
+8. **Station Settings (`/settings`), Help (`/help`), Identity Portal (`/login`) & SSO Callback (`/auth/callback`)** — Station coordinates, ESP32 IP, outbound alert webhooks (Discord / Slack / Email / Webhook), Pre-AOS alerting, Commercial SaaS Tier showcase, Admin User Identity & RBAC manager (role updates & suspend/reactivate), SSOJet OIDC + PKCE S256 Enterprise SSO (Okta / Microsoft Entra ID / Google Workspace / SAML 2.0), self-service Sign-Up, and Exhibition Demo mode.
 
 ---
 
