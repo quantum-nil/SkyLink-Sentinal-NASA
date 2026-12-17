@@ -9,7 +9,8 @@ All control endpoints (`*`) enforce `X-API-Key` or `Authorization: Bearer <token
 | `GET` | `/` | Service health, active station metadata, ESP32 & auth status |
 | `GET` | `/api/auth/status` | Check whether `CONTROL_API_KEY` and `OPERATOR_API_KEY` RBAC are active |
 | `POST` | `/api/auth/verify` | Verify `X-API-Key` / Bearer token server-side and return resolved role (`admin` / `operator`) |
-| `GET` | `/api/config` | Read ground station configuration (`latitude`, `longitude`, offsets, `backlash_deg`, etc.) |
+| `GET` | `/api/plans` | Commercial SaaS tier definitions (`COMMUNITY`, `PRO`, `FLEET`) and active tier |
+| `GET` | `/api/config` | Read ground station configuration (`latitude`, `longitude`, offsets, `backlash_deg`, webhooks, failover policy) |
 | `PUT` | `/api/config` \* | Update ground station coordinates, RF defaults, `esp32_ip`, offsets, and `backlash_deg` |
 | `POST` | `/api/system/reset-logs` \*\* | Clear historical telemetry/event tables (keeps config & cached TLEs) |
 
@@ -66,8 +67,11 @@ All control endpoints (`*`) enforce `X-API-Key` or `Authorization: Bearer <token
 | `GET` | `/api/ai/predictive-maintenance` | Fit scikit-learn `IsolationForest` & compute pointing drift slope (`min 5 samples`) |
 | `GET` | `/api/events` | Filtered system operations audit log (`event_type`, `severity`, `limit`) |
 | `GET` | `/api/events/export` | Downloadable CSV export of system operations events |
+| `POST` | `/api/alerts/test` \* | Dispatch a test `MISSION_ALERT` event and webhook check |
+| `POST` | `/api/alerts/evaluate-pre-aos` \* | Evaluate upcoming passes & drift anomalies and dispatch Pre-AOS webhook alerts |
 | `GET` | `/api/reports/summary` | Aggregate counts, average/max rain attenuation, and fault/event breakdowns |
-| `GET` | `/api/reports/sla-scorecard` | Auditable link availability %, MTBF, MTTR, root-cause breakdown & post-mortems |
+| `GET` | `/api/reports/sla-scorecard` | Auditable link availability %, MTBF, MTTR, 0–100 Station Readiness Score & post-mortems |
+| `GET` | `/api/reports/roi` | Pass-Loss ROI & Cost-Savings Calculator grounded in persisted telemetry |
 | `GET` | `/api/reports/export/{table_name}` | Downloadable CSV for `observations`, `weather`, `faults`, or `sla-postmortem` |
 
 ## Multi-Station Fleet Orchestration
@@ -79,6 +83,11 @@ All control endpoints (`*`) enforce `X-API-Key` or `Authorization: Bearer <token
 | `DELETE` | `/api/fleet/{station_id}` \* | Remove a non-active ground station |
 | `POST` | `/api/fleet/{station_id}/activate` \* | Execute station handoff and sync active station configuration |
 | `GET` | `/api/fleet/network-status` | Evaluate live satellite visibility, rain fade, hardware status & handoff score across all stations |
+| `POST` | `/api/fleet/auto-failover` \* | Evaluate or execute Automated Rain-Fade Failover Policy to optimal backup station |
+| `PUT` | `/api/fleet/{station_id}/marketplace` \* | List/unlist a ground station on the Idle-Dish Sharing Marketplace |
+| `GET` | `/api/marketplace/stations` | List stations opted into Idle-Dish Sharing Marketplace |
+| `GET` | `/api/marketplace/bookings` | List pass slot bookings and GMV / 12% platform fee totals |
+| `POST` | `/api/marketplace/bookings` \* | Book an idle backup pass window on a marketplace-listed station |
 
 ## Real-Time Streaming
 

@@ -10,8 +10,9 @@ import {
   Palette,
   CheckCircle2,
   AlertTriangle,
+  Sparkles,
 } from "lucide-react";
-import { api, getControlApiKey, setControlApiKey, StationConfig } from "@/lib/api";
+import { api, getControlApiKey, SaasPlan, setControlApiKey, StationConfig } from "@/lib/api";
 
 export default function SettingsPage() {
   const [config, setConfig] = useState<StationConfig | null>(null);
@@ -24,6 +25,8 @@ export default function SettingsPage() {
   const [margin, setMargin] = useState("12");
   const [autoTrack, setAutoTrack] = useState(true);
   const [webhookUrl, setWebhookUrl] = useState("");
+  const [plans, setPlans] = useState<SaasPlan[]>([]);
+  const [activeTier, setActiveTier] = useState<string>("COMMUNITY");
   const [apiKey, setApiKey] = useState("");
   const [authEnforced, setAuthEnforced] = useState(false);
 
@@ -37,8 +40,8 @@ export default function SettingsPage() {
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
-    Promise.all([api.getConfig(), api.getAuthStatus()])
-      .then(([cfg, auth]) => {
+    Promise.all([api.getConfig(), api.getAuthStatus(), api.getPlans().catch(() => null)])
+      .then(([cfg, auth, plansRes]) => {
         setConfig(cfg);
         setStationName(cfg.station_name);
         setLat(String(cfg.latitude));
@@ -49,6 +52,8 @@ export default function SettingsPage() {
         setMargin(String(cfg.default_link_margin_db));
         setAutoTrack(cfg.auto_tracking_enabled);
         setWebhookUrl(cfg.alert_webhook_url || "");
+        setActiveTier(cfg.subscription_tier || "COMMUNITY");
+        if (plansRes) setPlans(plansRes.plans);
         setApiKey(getControlApiKey());
         setAuthEnforced(auth.control_auth_enforced);
       })
@@ -110,6 +115,19 @@ export default function SettingsPage() {
       }
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Failed to dispatch test alert");
+    }
+  };
+
+  const handleSelectTier = async (tierId: string) => {
+    setMsg(null);
+    setErr(null);
+    try {
+      const updated = await api.updateConfig({ subscription_tier: tierId });
+      setConfig(updated);
+      setActiveTier(updated.subscription_tier || tierId);
+      setMsg(`Active commercial tier switched to ${tierId}.`);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Failed to switch tier");
     }
   };
 
@@ -386,6 +404,70 @@ export default function SettingsPage() {
           </button>
         </div>
       </form>
+
+      {/* Commercial SaaS Tiers & Plan Showcase */}
+      {plans.length > 0 && (
+        <section className="rounded-xl liquid-glass p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-semibold text-white flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-[#B8860B]" aria-hidden="true" />
+                Commercial SaaS Tiers &amp; Packaging
+              </h2>
+              <p className="text-xs text-slate-400">
+                Current station tier: <strong className="text-[#FBBF24]">{activeTier}</strong>
+              </p>
+            </div>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-3">
+            {plans.map((p) => {
+              const selected = activeTier === p.id;
+              return (
+                <div
+                  key={p.id}
+                  className={`liquid-glass-tile p-4 flex flex-col justify-between space-y-4 ${
+                    selected ? "ring-1 ring-[#B8860B]" : ""
+                  }`}
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-bold text-white">{p.name}</span>
+                      {selected && (
+                        <span className="rounded-full bg-[#B8860B]/25 px-2 py-0.5 text-[10px] font-bold text-[#FBBF24]">
+                          ACTIVE
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-lg font-bold font-mono text-[#FBBF24]">
+                      {p.price_label}
+                    </div>
+                    <p className="text-[11px] text-slate-400">{p.target_segment}</p>
+                    <ul className="space-y-1 text-xs text-slate-200 pt-1">
+                      {p.features.map((feat) => (
+                        <li key={feat}>• {feat}</li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleSelectTier(p.id)}
+                    disabled={selected}
+                    className={`w-full rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
+                      selected
+                        ? "border border-[#B8860B]/40 bg-[#B8860B]/15 text-[#FBBF24] cursor-default"
+                        : "bg-[#8F00FF] text-white hover:bg-[#B8860B] hover:text-black"
+                    }`}
+                  >
+                    {selected ? "Current Tier" : `Activate ${p.id} Tier`}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       <section className="rounded-xl liquid-glass p-5 border-rose-500/25 space-y-3">
         <h2 className="text-base font-semibold text-white flex items-center gap-2">

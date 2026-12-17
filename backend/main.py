@@ -486,6 +486,51 @@ def verify_auth(role: str = Depends(require_control_auth)):
     }
 
 
+@app.get("/api/plans")
+def get_saas_plans(db: Session = Depends(get_db)):
+    cfg = _get_config(db)
+    current_tier = getattr(cfg, "subscription_tier", "COMMUNITY") or "COMMUNITY"
+    plans = [
+        {
+            "id": "COMMUNITY",
+            "name": "Community & STEM",
+            "price_label": "Free (Open Source)",
+            "target_segment": "University space clubs, ham radio & classroom demos",
+            "features": [
+                "Single ground station tracking (SGP4 + CelesTrak)",
+                "24h pass prediction & Exhibition Demo Mode",
+                "ITU-R P.618 rain fade & deterministic fault diagnosis",
+                "ESP32 two-axis pan-tilt retrofit support",
+            ],
+        },
+        {
+            "id": "PRO",
+            "name": "Lab / SmallSat Pro",
+            "price_label": "$99 / year per station",
+            "target_segment": "CubeSat teams & research labs protecting live downlinks",
+            "features": [
+                "72h weather-scored Pass Planner (S/X/Ku/Ka bands)",
+                "Outbound Slack/Discord/HTTP Pre-AOS Mission Alerts",
+                "IsolationForest predictive maintenance & drift alerts",
+                "Printable Station Readiness & SLA Certificates + ROI tracking",
+            ],
+        },
+        {
+            "id": "FLEET",
+            "name": "Federated Fleet B2B",
+            "price_label": "Custom B2B + 12% Marketplace Fee",
+            "target_segment": "Multi-site operators & commercial SmallSat networks",
+            "features": [
+                "Multi-station site diversity & automated rain-fade failover",
+                "Idle-Dish Sharing Marketplace (lease & monetize idle passes)",
+                "Operator / Admin RBAC & multi-station SLA governance",
+                "Priority SDR/IMU integration & custom webhook SLAs",
+            ],
+        },
+    ]
+    return {"current_tier": current_tier, "plans": plans, "generated_at": utc_now_iso()}
+
+
 @app.get("/api/satellites")
 def list_satellites(db: Session = Depends(get_db)):
     cached = {s.norad_id: s for s in db.query(SatelliteRecord).all()}
@@ -1723,6 +1768,7 @@ def get_config(db: Session = Depends(get_db)):
             getattr(cfg, "failover_attenuation_threshold_db", 8.0) or 8.0
         ),
         "alert_webhook_url": getattr(cfg, "alert_webhook_url", "") or "",
+        "subscription_tier": getattr(cfg, "subscription_tier", "COMMUNITY") or "COMMUNITY",
         "updated_at": cfg.updated_at,
     }
 
@@ -1731,6 +1777,14 @@ def get_config(db: Session = Depends(get_db)):
 def update_config(req: StationConfigUpdate, db: Session = Depends(get_db)):
     cfg = _get_config(db)
     updates = req.model_dump(exclude_unset=True)
+    if "subscription_tier" in updates and updates["subscription_tier"] is not None:
+        tier_norm = updates["subscription_tier"].strip().upper()
+        if tier_norm not in {"COMMUNITY", "PRO", "FLEET"}:
+            raise HTTPException(
+                status_code=400,
+                detail="subscription_tier must be COMMUNITY, PRO, or FLEET.",
+            )
+        updates["subscription_tier"] = tier_norm
     if "alert_webhook_url" in updates:
         raw_hook = (updates["alert_webhook_url"] or "").strip()
         if raw_hook and not (raw_hook.startswith("http://") or raw_hook.startswith("https://")):

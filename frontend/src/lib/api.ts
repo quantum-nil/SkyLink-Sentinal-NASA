@@ -278,6 +278,20 @@ export interface ReportsSummary {
   generated_at: string;
 }
 
+export interface SaasPlan {
+  id: "COMMUNITY" | "PRO" | "FLEET";
+  name: string;
+  price_label: string;
+  target_segment: string;
+  features: string[];
+}
+
+export interface SaasPlansResponse {
+  current_tier: string;
+  plans: SaasPlan[];
+  generated_at: string;
+}
+
 export interface StationConfig {
   station_name: string;
   latitude: number;
@@ -295,6 +309,7 @@ export interface StationConfig {
   auto_failover_enabled?: boolean;
   failover_attenuation_threshold_db?: number;
   alert_webhook_url?: string;
+  subscription_tier?: string;
   updated_at: string;
 }
 
@@ -319,6 +334,7 @@ async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   getAuthStatus: () =>
     fetchJson<{ control_auth_enforced: boolean; rbac_enabled?: boolean }>("/api/auth/status"),
+  getPlans: () => fetchJson<SaasPlansResponse>("/api/plans"),
   verifyAuth: (candidateKey?: string) =>
     fetchJson<{
       authenticated: boolean;
@@ -839,6 +855,20 @@ export interface SlaScorecardResponse {
   generated_at: string;
 }
 
+export interface SaasPlan {
+  id: "COMMUNITY" | "PRO" | "FLEET";
+  name: string;
+  price_label: string;
+  target_segment: string;
+  features: string[];
+}
+
+export interface SaasPlansResponse {
+  current_tier: string;
+  plans: SaasPlan[];
+  generated_at: string;
+}
+
 export interface RoiReportResponse {
   inputs: {
     commercial_pass_cost_usd: number;
@@ -861,5 +891,19 @@ export interface RoiReportResponse {
   roi_pct: number;
   projected_annual_roi_pct: number;
   methodology: string;
+  generated_at: string;
+}
+
+export interface SaasPlan {
+  id: "COMMUNITY" | "PRO" | "FLEET";
+  name: string;
+  price_label: string;
+  target_segment: string;
+  features: string[];
+}
+
+export interface SaasPlansResponse {
+  current_tier: string;
+  plans: SaasPlan[];
   generated_at: string;
 }

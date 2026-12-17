@@ -150,6 +150,7 @@ class StationConfigRecord(Base):
     auto_failover_enabled = Column(Boolean, default=False)
     failover_attenuation_threshold_db = Column(Float, default=8.0)
     alert_webhook_url = Column(String(512), default="")
+    subscription_tier = Column(String(32), default="COMMUNITY")
     updated_at = Column(String(64), nullable=False)
 
 
@@ -220,6 +221,10 @@ def init_db():
             if "failover_attenuation_threshold_db" not in cols:
                 conn.exec_driver_sql(
                     "ALTER TABLE station_config ADD COLUMN failover_attenuation_threshold_db FLOAT DEFAULT 8.0"
+                )
+            if "subscription_tier" not in cols:
+                conn.exec_driver_sql(
+                    "ALTER TABLE station_config ADD COLUMN subscription_tier VARCHAR(32) DEFAULT 'COMMUNITY'"
                 )
             st_cols = {
                 row[1]

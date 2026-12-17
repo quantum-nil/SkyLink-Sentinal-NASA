@@ -162,6 +162,7 @@ class StationConfigUpdate(BaseModel):
     auto_failover_enabled: Optional[bool] = None
     failover_attenuation_threshold_db: Optional[float] = Field(None, ge=1.0, le=30.0)
     alert_webhook_url: Optional[str] = Field(None, max_length=512)
+    subscription_tier: Optional[str] = Field(None, max_length=32)
 
 
 class GroundStationCreate(BaseModel):

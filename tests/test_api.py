@@ -489,3 +489,21 @@ def test_automated_rain_fade_failover_policy():
     body = fo.json()
     assert body["status"] in ("HOLD", "RECOMMENDED_DRY_RUN", "EXECUTED")
     assert body["threshold_db"] == 6.5
+
+
+def test_saas_plans_and_tier_selection():
+    plans_res = client.get("/api/plans")
+    assert plans_res.status_code == 200
+    data = plans_res.json()
+    assert len(data["plans"]) == 3
+    assert {p["id"] for p in data["plans"]} == {"COMMUNITY", "PRO", "FLEET"}
+
+    bad = client.put("/api/config", json={"subscription_tier": "ENTERPRISE_INVALID"})
+    assert bad.status_code == 400
+
+    upd = client.put("/api/config", json={"subscription_tier": "PRO"})
+    assert upd.status_code == 200
+    assert upd.json()["subscription_tier"] == "PRO"
+
+    # Restore default COMMUNITY tier
+    client.put("/api/config", json={"subscription_tier": "COMMUNITY"})
