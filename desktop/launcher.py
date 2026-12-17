@@ -159,12 +159,60 @@ def main() -> int:
         return 1
 
     if args.smoke_test:
-        for route in ("/", "/faults", "/fleet", "/reports", "/api/auth/status", "/api/plans"):
+        import json
+
+        get_routes = (
+            "/",
+            "/passes",
+            "/fleet",
+            "/weather",
+            "/hardware",
+            "/faults",
+            "/history",
+            "/reports",
+            "/settings",
+            "/login",
+            "/help",
+            "/videos/3d-globe.mp4",
+            "/api/auth/status",
+            "/api/plans",
+            "/api/satellites",
+            "/api/fleet",
+            "/api/reports/sla-scorecard",
+            "/api/reports/roi",
+            "/api/ai/predictive-maintenance",
+        )
+        for route in get_routes:
             with urllib.request.urlopen(f"{base_url}{route}", timeout=5.0) as resp:
                 if resp.status != 200:
                     print(f"SMOKE_TEST_FAIL {route} -> {resp.status}", file=sys.stderr)
                     server.should_exit = True
                     return 1
+
+        # Verify POST endpoints (weather ITU-R P.618 + fault diagnosis engine)
+        post_checks = [
+            (
+                "/api/weather/analyze",
+                {"rain_mm_h": 25.0, "frequency_ghz": 12.0, "elevation_deg": 40.0, "link_margin_db": 12.0},
+            ),
+            (
+                "/api/diagnosis/run",
+                {"target_az": 140.0, "actual_az": 141.0, "actuator_status": "OK", "is_test_injection": True},
+            ),
+        ]
+        for route, body in post_checks:
+            req = urllib.request.Request(
+                f"{base_url}{route}",
+                data=json.dumps(body).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=5.0) as resp:
+                if resp.status != 200:
+                    print(f"SMOKE_TEST_FAIL POST {route} -> {resp.status}", file=sys.stderr)
+                    server.should_exit = True
+                    return 1
+
         print(f"SMOKE_TEST_OK {base_url}")
         server.should_exit = True
         server_thread.join(timeout=3.0)

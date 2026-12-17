@@ -1,11 +1,18 @@
+param(
+    [switch]$SkipVenv
+)
+
 $ErrorActionPreference = "Stop"
 
 $RepoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
 $FrontendDir = Join-Path $RepoRoot "frontend"
 $BackendDir = Join-Path $RepoRoot "backend"
+$DocsDir = Join-Path $RepoRoot "docs"
+$EnvExample = Join-Path $RepoRoot ".env.example"
 $DesktopDir = Join-Path $RepoRoot "desktop"
 $DistDir = Join-Path $DesktopDir "dist"
 $BuildDir = Join-Path $DesktopDir "build"
+$VenvDir = Join-Path $DesktopDir ".venv"
 
 Write-Host "==> 1. Building Next.js static desktop bundle (frontend/out)..."
 Push-Location $FrontendDir
@@ -23,7 +30,18 @@ finally {
     Pop-Location
 }
 
-Write-Host "==> 2. Packaging SkyLink-Sentinel.exe with PyInstaller..."
+$PythonExe = "python"
+if (-not $SkipVenv) {
+    Write-Host "==> 2. Preparing clean full-weight Python environment in desktop/.venv..."
+    if (-not (Test-Path (Join-Path $VenvDir "Scripts\python.exe"))) {
+        python -m venv $VenvDir
+    }
+    $PythonExe = Join-Path $VenvDir "Scripts\python.exe"
+    & $PythonExe -m pip install --upgrade pip
+    & $PythonExe -m pip install -r (Join-Path $BackendDir "requirements.txt") pyinstaller pywebview
+}
+
+Write-Host "==> 3. Packaging full-weight SkyLink-Sentinel.exe with PyInstaller..."
 $IconPath = Join-Path $FrontendDir "src\app\favicon.ico"
 $OutDir = Join-Path $FrontendDir "out"
 
@@ -41,58 +59,41 @@ $PyInstallerArgs = @(
     "--paths", $BackendDir,
     "--add-data", "$BackendDir;backend",
     "--add-data", "$OutDir;frontend/out",
-    "--collect-data", "skyfield",
-    "--collect-data", "jplephem",
-    "--hidden-import", "uvicorn.logging",
-    "--hidden-import", "uvicorn.loops",
-    "--hidden-import", "uvicorn.loops.auto",
-    "--hidden-import", "uvicorn.protocols",
-    "--hidden-import", "uvicorn.protocols.http",
-    "--hidden-import", "uvicorn.protocols.http.auto",
-    "--hidden-import", "uvicorn.protocols.websockets",
-    "--hidden-import", "uvicorn.protocols.websockets.auto",
-    "--hidden-import", "uvicorn.lifespan",
-    "--hidden-import", "uvicorn.lifespan.on",
-    "--hidden-import", "sklearn.ensemble._iforest",
-    "--hidden-import", "sklearn.neighbors._kd_tree",
-    "--hidden-import", "sklearn.utils._typedefs",
-    "--hidden-import", "webview",
-    "--exclude-module", "torch",
-    "--exclude-module", "torchvision",
-    "--exclude-module", "torchaudio",
-    "--exclude-module", "tensorflow",
-    "--exclude-module", "streamlit",
-    "--exclude-module", "matplotlib",
-    "--exclude-module", "pandas",
-    "--exclude-module", "plotly",
-    "--exclude-module", "altair",
-    "--exclude-module", "folium",
-    "--exclude-module", "langchain",
-    "--exclude-module", "langchain_core",
-    "--exclude-module", "langgraph",
-    "--exclude-module", "langsmith",
-    "--exclude-module", "openai",
-    "--exclude-module", "litellm",
-    "--exclude-module", "huggingface_hub",
-    "--exclude-module", "peft",
-    "--exclude-module", "accelerate",
-    "--exclude-module", "pytest",
-    "--exclude-module", "IPython",
-    "--exclude-module", "tkinter",
+    "--add-data", "$DocsDir;docs",
+    "--add-data", "$EnvExample;.",
+    "--collect-all", "skyfield",
+    "--collect-all", "jplephem",
+    "--collect-all", "sgp4",
+    "--collect-all", "sklearn",
+    "--collect-all", "scipy",
+    "--collect-all", "numpy",
+    "--collect-all", "fastapi",
+    "--collect-all", "starlette",
+    "--collect-all", "uvicorn",
+    "--collect-all", "pydantic",
+    "--collect-all", "sqlalchemy",
+    "--collect-all", "requests",
+    "--collect-all", "httpx",
+    "--collect-all", "dotenv",
+    "--collect-all", "webview",
     (Join-Path $DesktopDir "launcher.py")
 )
 
-python @PyInstallerArgs
+& $PythonExe @PyInstallerArgs
+if ($LASTEXITCODE -ne 0) {
+    throw "PyInstaller failed with exit code $LASTEXITCODE"
+}
 
 $ExePath = Join-Path $DistDir "SkyLink-Sentinel.exe"
 if (-not (Test-Path $ExePath)) {
     throw "Expected executable not found at $ExePath"
 }
 
-Write-Host "==> 3. Running headless smoke test against $ExePath..."
+Write-Host "==> 4. Running full headless smoke test against $ExePath..."
 $SmokeProc = Start-Process -FilePath $ExePath -ArgumentList "--smoke-test" -Wait -PassThru
 if ($SmokeProc.ExitCode -ne 0) {
     throw "Executable smoke test failed with exit code $($SmokeProc.ExitCode)"
 }
 
-Write-Host "==> Desktop executable built and verified: $ExePath"
+$SizeMB = [math]::Round((Get-Item $ExePath).Length / 1MB, 2)
+Write-Host "==> Full-weight desktop executable built and verified ($SizeMB MB): $ExePath"

@@ -15,6 +15,7 @@ frontend/build/
 .next/
 
 # Desktop Packaging Artifacts
+desktop/.venv/
 desktop/build/
 desktop/dist/
 desktop/*.spec

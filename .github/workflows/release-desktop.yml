@@ -45,7 +45,7 @@ jobs:
 
       - name: Build & smoke-test SkyLink-Sentinel.exe
         shell: pwsh
-        run: ./desktop/build_exe.ps1
+        run: ./desktop/build_exe.ps1 -SkipVenv
 
       - name: Package portable ZIP
         shell: pwsh
