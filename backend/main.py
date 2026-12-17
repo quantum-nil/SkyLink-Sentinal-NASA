@@ -78,6 +78,41 @@ _runtime_state = {
 }
 
 
+def _get_esp32_timeout(default: float = 2.5) -> float:
+    raw = os.getenv("ESP32_TIMEOUT_SEC", "").strip()
+    if not raw:
+        return default
+    try:
+        return max(0.3, min(15.0, float(raw)))
+    except ValueError:
+        return default
+
+
+def _match_forecast_hour(
+    hourly: list[dict], hourly_map: dict[str, dict], peak_utc: str
+) -> Optional[dict]:
+    """Match the forecast entry for peak_utc's hour, or nearest within 2 hours."""
+    if not hourly:
+        return None
+    peak_key = peak_utc[:13]
+    if peak_key in hourly_map:
+        return hourly_map[peak_key]
+    peak_dt = _parse_iso_dt(peak_utc)
+    if peak_dt is None:
+        return None
+    best_pt = None
+    best_diff = float("inf")
+    for pt in hourly:
+        pt_dt = _parse_iso_dt(pt.get("time_utc"))
+        if pt_dt is None:
+            continue
+        diff_sec = abs((pt_dt - peak_dt).total_seconds())
+        if diff_sec < best_diff and diff_sec <= 7200:
+            best_diff = diff_sec
+            best_pt = pt
+    return best_pt
+
+
 def _execute_antenna_move(
     db: Session,
     cfg: StationConfigRecord,
@@ -106,7 +141,7 @@ def _execute_antenna_move(
             resp = requests.get(
                 f"http://{esp_ip}/move",
                 params={"az": servo_az, "el": servo_el},
-                timeout=2.5,
+                timeout=_get_esp32_timeout(2.5),
             )
             resp.raise_for_status()
             connected = True
@@ -145,7 +180,7 @@ def _execute_antenna_move(
             data_source=data_source,
             severity="INFO" if connected else "WARNING",
             input_values={"sky_az": az, "sky_el": el},
-            output_values={"servo_az": servo_az, "servo_el": el, "connected": connected},
+            output_values={"servo_az": servo_az, "servo_el": servo_el, "connected": connected},
         )
 
     return {
@@ -615,7 +650,7 @@ def get_antenna_status(db: Session = Depends(get_db)):
 
     if esp_ip:
         try:
-            resp = requests.get(f"http://{esp_ip}/status", timeout=2.0)
+            resp = requests.get(f"http://{esp_ip}/status", timeout=_get_esp32_timeout(2.0))
             resp.raise_for_status()
             hw = resp.json()
             measured_az = hw.get("currentAz")
@@ -862,8 +897,7 @@ def get_weather_forecast(
         )
         sat_name = passes_res["satellite"]
         for p in passes_res["passes"]:
-            peak_hour_key = p["peak_utc"][:13]
-            matched = hourly_map.get(peak_hour_key) or (hourly[0] if hourly else None)
+            matched = _match_forecast_hour(hourly, hourly_map, p["peak_utc"])
             rain_val = matched["rain_mm_h"] if matched else 0.0
             prob_val = matched["precipitation_probability"] if matched else 0
             wx_pass = calculate_weather_risk(
@@ -1438,6 +1472,8 @@ def get_config(db: Session = Depends(get_db)):
         "esp32_ip": cfg.esp32_ip,
         "az_offset_deg": cfg.az_offset_deg,
         "el_offset_deg": cfg.el_offset_deg,
+        "backlash_deg": float(getattr(cfg, "backlash_deg", 0.0) or 0.0),
+        "limit_switches_verified": bool(getattr(cfg, "limit_switches_verified", False)),
         "last_calibrated_at": cfg.last_calibrated_at,
         "default_frequency_ghz": cfg.default_frequency_ghz,
         "default_link_margin_db": cfg.default_link_margin_db,
@@ -1732,7 +1768,7 @@ def get_fleet_network_status(
         weather_source = "OPEN_METEO_UNAVAILABLE"
         try:
             om = fetch_live_open_meteo_rain(st.latitude, st.longitude)
-            live_rain_mm_h = float(om.get("rainfall_mm_h", 0.0))
+            live_rain_mm_h = float(om.get("rain_mm_h", om.get("precipitation_mm_h", 0.0)) or 0.0)
             weather_source = om.get("data_source", "OPEN_METEO_LIVE")
         except Exception:
             live_rain_mm_h = None
@@ -1759,7 +1795,10 @@ def get_fleet_network_status(
         hw_connected = False
         if st.esp32_ip and st.esp32_ip.strip():
             try:
-                r = requests.get(f"http://{st.esp32_ip.strip()}/status", timeout=1.2)
+                r = requests.get(
+                    f"http://{st.esp32_ip.strip()}/status",
+                    timeout=min(_get_esp32_timeout(1.2), 2.5),
+                )
                 if r.status_code == 200:
                     hw_connected = True
                     hw_status = "CONNECTED"
@@ -1887,11 +1926,14 @@ def get_weather_aware_pass_schedule(
     for bst in backup_stations:
         try:
             b_hourly = fetch_hourly_open_meteo_forecast(
-                bst.latitude, bst.longitude, hours=min(hours_ahead, 48)
+                bst.latitude, bst.longitude, hours=min(hours_ahead, 72)
             )
-            backup_forecasts[bst.id] = {pt["time_utc"][:13]: pt for pt in b_hourly}
+            backup_forecasts[bst.id] = {
+                "list": b_hourly,
+                "map": {pt["time_utc"][:13]: pt for pt in b_hourly},
+            }
         except Exception:
-            backup_forecasts[bst.id] = {}
+            backup_forecasts[bst.id] = {"list": [], "map": {}}
 
     scored_passes = []
     green_count = 0
@@ -1900,8 +1942,7 @@ def get_weather_aware_pass_schedule(
     alerts = []
 
     for p in passes_res.get("passes", []):
-        peak_hour_key = p["peak_utc"][:13]
-        matched = hourly_map.get(peak_hour_key) or (hourly[0] if hourly else None)
+        matched = _match_forecast_hour(hourly, hourly_map, p["peak_utc"])
         rain_val = float(matched["rain_mm_h"]) if matched else 0.0
         prob_val = int(matched["precipitation_probability"]) if matched else 0
 
@@ -1948,8 +1989,8 @@ def get_weather_aware_pass_schedule(
 
             best_backup_atten = atten
             for bst in backup_stations:
-                b_map = backup_forecasts.get(bst.id, {})
-                b_matched = b_map.get(peak_hour_key)
+                b_entry = backup_forecasts.get(bst.id, {"list": [], "map": {}})
+                b_matched = _match_forecast_hour(b_entry["list"], b_entry["map"], p["peak_utc"])
                 if not b_matched:
                     continue
                 b_rain = float(b_matched["rain_mm_h"])

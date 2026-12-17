@@ -81,9 +81,15 @@ export default function HardwareMonitoringPage() {
   }, []);
 
   useEffect(() => {
-    pollStatus();
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) void pollStatus();
+    });
     const id = setInterval(pollStatus, 2000);
-    return () => clearInterval(id);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
   }, [pollStatus]);
 
   const handleMove = async (az: number, el: number) => {

@@ -1,4 +1,5 @@
 import math
+import os
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional, Tuple
 import requests
@@ -46,13 +47,24 @@ def fetch_tle_from_celestrak(norad_id: int) -> Tuple[str, str, str]:
     return lines[0], lines[1], lines[2]
 
 
+def _default_tle_cache_hours() -> float:
+    raw = os.getenv("TLE_CACHE_HOURS", "").strip()
+    if not raw:
+        return 12.0
+    try:
+        return max(0.5, min(168.0, float(raw)))
+    except ValueError:
+        return 12.0
+
+
 def get_or_refresh_tle(
     db: Session,
     norad_id: int,
-    max_age_hours: float = 12.0,
+    max_age_hours: Optional[float] = None,
     force_refresh: bool = False,
 ) -> SatelliteRecord:
     """Return cached TLE from SQLite if fresh, otherwise fetch real TLE from CelesTrak."""
+    effective_max_age = _default_tle_cache_hours() if max_age_hours is None else max_age_hours
     record = db.query(SatelliteRecord).filter(SatelliteRecord.norad_id == norad_id).first()
     now = datetime.now(timezone.utc)
 
@@ -61,7 +73,7 @@ def get_or_refresh_tle(
         try:
             fetched_dt = datetime.fromisoformat(record.fetched_at.replace("Z", "+00:00"))
             age_hours = (now - fetched_dt).total_seconds() / 3600.0
-            if age_hours > max_age_hours:
+            if age_hours > effective_max_age:
                 needs_fetch = True
         except Exception:
             needs_fetch = True
@@ -128,7 +140,7 @@ def calculate_position(
     longitude: float,
     elevation_m: float = 0.0,
     frequency_ghz: float = 2.2,
-    max_age_hours: float = 12.0,
+    max_age_hours: Optional[float] = None,
     force_refresh: bool = False,
 ) -> dict:
     """Compute real-time topocentric Azimuth, Elevation, Range, Doppler & FSPL using Skyfield SGP4."""

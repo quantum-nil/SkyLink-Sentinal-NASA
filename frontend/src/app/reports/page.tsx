@@ -27,9 +27,11 @@ export default function ReportsPage() {
   const [summary, setSummary] = useState<ReportsSummary | null>(null);
   const [sla, setSla] = useState<SlaScorecardResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const loadSummary = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const [repRes, slaRes] = await Promise.all([
         api.getReportsSummary(),
@@ -37,13 +39,21 @@ export default function ReportsPage() {
       ]);
       setSummary(repRes);
       setSla(slaRes);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load SLA reports");
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    loadSummary();
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) void loadSummary();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [loadSummary]);
 
   const exportItems = [
@@ -120,6 +130,13 @@ export default function ReportsPage() {
       </div>
 
       {/* SLA Uptime & Reliability Scorecard */}
+      {error && (
+        <div role="alert" className="flex items-center gap-2 rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
+          <AlertTriangle className="h-4 w-4 text-rose-400 shrink-0" aria-hidden="true" />
+          <span>{error}</span>
+        </div>
+      )}
+
       <section className="rounded-xl liquid-glass p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-semibold text-white flex items-center gap-2">

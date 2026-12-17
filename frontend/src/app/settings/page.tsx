@@ -53,9 +53,11 @@ export default function SettingsPage() {
       .catch((e) => setErr(e instanceof Error ? e.message : "Failed to load settings"));
 
     if (typeof window !== "undefined") {
-      setNotifyCritical(window.localStorage.getItem("skylink_notify_critical") !== "false");
-      setNotifyRain(window.localStorage.getItem("skylink_notify_rain") !== "false");
-      setSoftTheme(window.localStorage.getItem("skylink_soft_theme") === "true");
+      Promise.resolve().then(() => {
+        setNotifyCritical(window.localStorage.getItem("skylink_notify_critical") !== "false");
+        setNotifyRain(window.localStorage.getItem("skylink_notify_rain") !== "false");
+        setSoftTheme(window.localStorage.getItem("skylink_soft_theme") === "true");
+      });
     }
   }, []);
 

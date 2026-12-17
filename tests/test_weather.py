@@ -29,3 +29,11 @@ def test_specific_attenuation_increases_with_frequency_and_rain():
     low = compute_specific_attenuation(10.0, 2.2, 45.0)
     high = compute_specific_attenuation(10.0, 20.0, 45.0)
     assert high > low > 0.0
+
+
+def test_polarization_variants_produce_valid_attenuation():
+    h = calculate_weather_risk(rain_mm_h=20.0, frequency_ghz=14.0, elevation_deg=30.0, polarization="horizontal")
+    v = calculate_weather_risk(rain_mm_h=20.0, frequency_ghz=14.0, elevation_deg=30.0, polarization="vertical")
+    c = calculate_weather_risk(rain_mm_h=20.0, frequency_ghz=14.0, elevation_deg=30.0, polarization="circular")
+    assert h["attenuation_db"] > v["attenuation_db"] > 0.0
+    assert v["attenuation_db"] <= c["attenuation_db"] <= h["attenuation_db"]

@@ -106,9 +106,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   useEffect(() => {
-    refreshStatus();
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) void refreshStatus();
+    });
     const id = setInterval(refreshStatus, 10000);
-    return () => clearInterval(id);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
   }, []);
 
   const handleSaveSettings = async (e: React.FormEvent) => {

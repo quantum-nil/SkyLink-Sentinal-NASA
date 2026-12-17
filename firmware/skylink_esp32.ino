@@ -40,6 +40,8 @@ WebServer server(80);
 int currentAz = 90;
 int currentEl = 45;
 unsigned long lastCommandMs = 0;
+unsigned long lastWifiCheckMs = 0;
+const unsigned long WIFI_RETRY_INTERVAL_MS = 10000;
 
 bool isLimitAzTriggered() {
   return digitalRead(LIMIT_AZ_PIN) == LOW;
@@ -93,6 +95,7 @@ void handleStatus() {
                     ",\"limit2\":" + String(lim2 ? "true" : "false") +
                     ",\"connected\":true" +
                     ",\"firmware\":\"" + String(FIRMWARE_VERSION) + "\"" +
+                    ",\"wifi_rssi\":" + String(WiFi.RSSI()) +
                     ",\"uptime_ms\":" + String(millis()) + "}";
   server.send(200, "application/json", response);
 }
@@ -111,6 +114,8 @@ void setup() {
   azServo.write(currentAz);
   elServo.write(currentEl);
 
+  WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(true);
   WiFi.begin(ssid, password);
   Serial.print("Connecting to WiFi");
   while (WiFi.status() != WL_CONNECTED) {
@@ -127,5 +132,10 @@ void setup() {
 }
 
 void loop() {
+  unsigned long now = millis();
+  if (WiFi.status() != WL_CONNECTED && (now - lastWifiCheckMs) >= WIFI_RETRY_INTERVAL_MS) {
+    lastWifiCheckMs = now;
+    WiFi.reconnect();
+  }
   server.handleClient();
 }

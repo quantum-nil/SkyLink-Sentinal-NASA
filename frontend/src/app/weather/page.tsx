@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { CloudRain, Radio, AlertTriangle, CheckCircle2, RefreshCw, MapPin, CalendarClock } from "lucide-react";
 import {
@@ -50,6 +50,24 @@ export default function WeatherIntelligencePage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const latestParamsRef = useRef({
+    rainRate,
+    frequencyGhz,
+    linkMarginDb,
+    polarization,
+    dataSource,
+  });
+
+  useEffect(() => {
+    latestParamsRef.current = {
+      rainRate,
+      frequencyGhz,
+      linkMarginDb,
+      polarization,
+      dataSource,
+    };
+  }, [rainRate, frequencyGhz, linkMarginDb, polarization, dataSource]);
+
   const loadForecast = useCallback(async (f = frequencyGhz, lm = linkMarginDb) => {
     try {
       const fc = await api.getWeatherForecast(f, lm);
@@ -60,7 +78,13 @@ export default function WeatherIntelligencePage() {
   }, [frequencyGhz, linkMarginDb]);
 
   useEffect(() => {
-    loadForecast(frequencyGhz, linkMarginDb);
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) void loadForecast(frequencyGhz, linkMarginDb);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [loadForecast, frequencyGhz, linkMarginDb]);
 
   const runAnalysis = async (
@@ -101,7 +125,8 @@ export default function WeatherIntelligencePage() {
         if (cancelled) return;
         setSyncedSat({ name: pos.satellite, noradId: pos.norad_id, elevation: pos.elevation });
         setElevationDeg(pos.elevation);
-        await runAnalysis(rainRate, frequencyGhz, pos.elevation, linkMarginDb, polarization, dataSource);
+        const p = latestParamsRef.current;
+        await runAnalysis(p.rainRate, p.frequencyGhz, pos.elevation, p.linkMarginDb, p.polarization, p.dataSource);
       } catch {
         // Fallback: keep current elevation if satellite lookup temporarily fails
       }

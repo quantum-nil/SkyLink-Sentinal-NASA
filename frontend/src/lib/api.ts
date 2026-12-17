@@ -286,6 +286,8 @@ export interface StationConfig {
   esp32_ip: string;
   az_offset_deg: number;
   el_offset_deg: number;
+  backlash_deg?: number;
+  limit_switches_verified?: boolean;
   last_calibrated_at: string | null;
   default_frequency_ghz: number;
   default_link_margin_db: number;
@@ -650,7 +652,12 @@ export interface WeatherPassScheduleResponse {
     } | null;
   }>;
   passes: WeatherScoredPass[];
-  radar: { available?: boolean; generated_utc?: string; tile_url_template?: string };
+  radar: {
+    host: string;
+    path: string;
+    time_unix: number;
+    data_source: string;
+  } | null;
   data_source: string;
   timestamp: string;
 }

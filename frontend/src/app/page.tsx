@@ -171,19 +171,29 @@ export default function MissionControlPage() {
   }, []);
 
   useEffect(() => {
-    loadSatellites();
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) void loadSatellites();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [loadSatellites]);
 
   useEffect(() => {
-    setHistory([]);
-    setLoading(true);
-    setTimelapse(null);
-    setTimelapsePlaying(false);
-    setTimelapseIndex(0);
-    api.setActiveSatellite(selectedNorad).catch(() => {});
-    fetchPositionAndTracking(selectedNorad, true);
-    fetchPasses(selectedNorad);
-    fetchGroundTrack(selectedNorad);
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      setHistory([]);
+      setLoading(true);
+      setTimelapse(null);
+      setTimelapsePlaying(false);
+      setTimelapseIndex(0);
+      api.setActiveSatellite(selectedNorad).catch(() => {});
+      fetchPositionAndTracking(selectedNorad, true);
+      fetchPasses(selectedNorad);
+      fetchGroundTrack(selectedNorad);
+    });
 
     // WebSocket real-time telemetry stream (falls back to polling if disconnected)
     let ws: WebSocket | null = null;
@@ -224,7 +234,9 @@ export default function MissionControlPage() {
         }
       };
     } catch {
-      setWsConnected(false);
+      Promise.resolve().then(() => {
+        if (!cancelled) setWsConnected(false);
+      });
     }
 
     const interval = setInterval(() => {
@@ -236,6 +248,7 @@ export default function MissionControlPage() {
       fetchGroundTrack(selectedNorad);
     }, 30000);
     return () => {
+      cancelled = true;
       if (ws) ws.close();
       clearInterval(interval);
       clearInterval(trackInterval);

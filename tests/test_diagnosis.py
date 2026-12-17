@@ -80,3 +80,46 @@ def test_combined_fault_avoids_false_certainty():
     )
     assert res["cause"] == "COMBINED_FAULT"
     assert res["severity"] == "CRITICAL"
+
+
+def test_azimuth_wraparound_shortest_angular_difference():
+    res = diagnose_link(
+        target_az=359.0,
+        actual_az=1.0,
+        target_el=45.0,
+        actual_el=45.0,
+        weather_risk="LOW",
+        attenuation_db=0.2,
+        actuator_status="OK",
+        link_quality="HIGH",
+        is_test_injection=True,
+    )
+    assert res["evaluated_inputs"]["az_error_deg"] == 2.0
+    assert res["cause"] == "NORMAL"
+
+
+def test_unknown_cause_when_link_low_without_pointing_or_weather_fault():
+    res = diagnose_link(
+        target_az=180.0,
+        actual_az=180.5,
+        weather_risk="LOW",
+        attenuation_db=0.5,
+        actuator_status="OK",
+        link_quality="LOW",
+        is_test_injection=True,
+    )
+    assert res["cause"] == "UNKNOWN"
+    assert res["severity"] == "MEDIUM"
+
+
+def test_high_attenuation_db_triggers_weather_fault_without_risk_label():
+    res = diagnose_link(
+        target_az=180.0,
+        actual_az=180.2,
+        weather_risk=None,
+        attenuation_db=11.5,
+        actuator_status="OK",
+        link_quality="LOW",
+        is_test_injection=True,
+    )
+    assert res["cause"] == "WEATHER_ATTENUATION"

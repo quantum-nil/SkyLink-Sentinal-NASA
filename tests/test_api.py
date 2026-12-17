@@ -309,3 +309,18 @@ def test_sla_scorecard_and_postmortem_export():
     csv_res = client.get("/api/reports/export/sla-postmortem")
     assert csv_res.status_code == 200
     assert "incident_id,timestamp_utc,root_cause_category" in csv_res.text
+
+
+def test_config_exposes_backlash_and_motor_event_logs_mapped_servo_el():
+    cfg = client.get("/api/config").json()
+    assert "backlash_deg" in cfg
+    assert "limit_switches_verified" in cfg
+
+    move_res = client.post("/api/antenna/move", json={"az": 180.0, "el": 45.0})
+    assert move_res.status_code == 200
+    expected_servo_el = move_res.json()["servo_el"]
+    assert expected_servo_el != 45
+
+    events = client.get("/api/events?event_type=MOTOR_MOVE&limit=5").json()["events"]
+    assert len(events) >= 1
+    assert events[0]["output_values"]["servo_el"] == expected_servo_el

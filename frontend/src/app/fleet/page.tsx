@@ -120,9 +120,15 @@ export default function FleetPage() {
   }, []);
 
   useEffect(() => {
-    loadFleet(false);
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) void loadFleet(false);
+    });
     const id = setInterval(() => loadFleet(true), 15000);
-    return () => clearInterval(id);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
   }, [loadFleet]);
 
   const handleActivate = async (st: FleetStationStatus) => {

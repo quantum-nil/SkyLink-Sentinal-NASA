@@ -155,6 +155,7 @@ class StationConfigUpdate(BaseModel):
     esp32_ip: Optional[str] = None
     az_offset_deg: Optional[float] = Field(None, ge=-45.0, le=45.0)
     el_offset_deg: Optional[float] = Field(None, ge=-45.0, le=45.0)
+    backlash_deg: Optional[float] = Field(None, ge=0.0, le=15.0)
     default_frequency_ghz: Optional[float] = Field(None, gt=0.1, le=100.0)
     default_link_margin_db: Optional[float] = Field(None, ge=0.0, le=60.0)
     auto_tracking_enabled: Optional[bool] = None

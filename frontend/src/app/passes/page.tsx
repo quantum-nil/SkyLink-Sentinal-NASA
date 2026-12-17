@@ -93,7 +93,13 @@ export default function PassPlannerPage() {
   }, []);
 
   useEffect(() => {
-    loadSchedule(noradId, hours, minEl, frequencyGhz, linkMarginDb, false);
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) void loadSchedule(noradId, hours, minEl, frequencyGhz, linkMarginDb, false);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [noradId, hours, minEl, frequencyGhz, linkMarginDb, loadSchedule]);
 
   const sortedPasses = useMemo(() => {

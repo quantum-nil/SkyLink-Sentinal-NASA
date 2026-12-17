@@ -98,12 +98,18 @@ export default function FaultIntelligencePage() {
         setCoupledWeather(null);
       }
 
+      const actuatorStatus = !ant.connected
+        ? "DISCONNECTED"
+        : ant.motor_az_status === "FAULT" || ant.motor_el_status === "FAULT"
+        ? "FAULT"
+        : "OK";
+
       const diag = await api.runDiagnosis({
         target_az: ant.commanded_az,
         actual_az: ant.measured_az,
         target_el: ant.commanded_el,
         actual_el: ant.measured_el,
-        actuator_status: ant.connected ? ant.motor_az_status : "DISCONNECTED",
+        actuator_status: actuatorStatus,
         weather_risk: latestWx.latest?.risk ?? null,
         attenuation_db: latestWx.latest?.attenuation_db ?? null,
         link_quality: ant.connected ? "HIGH" : "UNKNOWN",
@@ -119,7 +125,13 @@ export default function FaultIntelligencePage() {
   }, [loadHistory]);
 
   useEffect(() => {
-    runLiveDiagnosis();
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) void runLiveDiagnosis();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [runLiveDiagnosis]);
 
   const runTestScenario = async (
@@ -189,11 +201,16 @@ export default function FaultIntelligencePage() {
   };
 
   const handleAcknowledge = async (id: number) => {
-    await api.acknowledgeFault(id);
-    if (current?.id === id) {
-      setCurrent({ ...current, acknowledged: true });
+    setError(null);
+    try {
+      await api.acknowledgeFault(id);
+      if (current?.id === id) {
+        setCurrent({ ...current, acknowledged: true });
+      }
+      await loadHistory();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to acknowledge fault");
     }
-    await loadHistory();
   };
 
   const chartData = useMemo(() => {

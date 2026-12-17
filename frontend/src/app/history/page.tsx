@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
-import { History, Download, RefreshCw } from "lucide-react";
+import { History, Download, RefreshCw, AlertTriangle } from "lucide-react";
 import {
   ResponsiveContainer,
   AreaChart,
@@ -40,19 +40,29 @@ export default function OperationsHistoryPage() {
   const [severity, setSeverity] = useState<string>("ALL");
   const [chartMode, setChartMode] = useState<"2D" | "3D">("3D");
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const loadEvents = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const res = await api.getEvents(eventType, severity, 250);
       setEvents(res.events);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load operations history");
     } finally {
       setLoading(false);
     }
   }, [eventType, severity]);
 
   useEffect(() => {
-    loadEvents();
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) void loadEvents();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [loadEvents]);
 
   const counts = useMemo(() => {
@@ -112,6 +122,13 @@ export default function OperationsHistoryPage() {
       </div>
 
       {/* Summary Cards */}
+      {error && (
+        <div role="alert" className="flex items-center gap-2 rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
+          <AlertTriangle className="h-4 w-4 text-rose-400 shrink-0" aria-hidden="true" />
+          <span>{error}</span>
+        </div>
+      )}
+
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
         <div className="rounded-xl liquid-glass p-4">
           <div className="text-xs text-slate-400">Total Recorded Events</div>
