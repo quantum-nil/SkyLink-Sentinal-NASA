@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname } from "next/navigation";
 import {
   Radar,
@@ -13,7 +14,6 @@ import {
   FileBarChart2,
   X,
   Settings,
-  Radio,
   MapPin,
   Clock,
   UserCheck,
@@ -159,16 +159,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Top Glass Header (hidden on "/" where the full-bleed WebGL hero embeds these controls) */}
       {pathname !== "/" && (
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b liquid-glass-chrome px-4 md:px-6">
-        <Link href="/" className="flex items-center gap-3 shrink-0">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#8F00FF]/35 text-[#B8860B] ring-1 ring-[#B8860B]/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.3)]">
-            <Radio className="h-5 w-5" aria-hidden="true" />
-          </div>
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b border-white/10 liquid-glass-chrome px-4 md:px-6">
+        <Link href="/" className="flex items-center gap-3 shrink-0 group">
+          <Image
+            src="/icon.png"
+            alt="SkyLink Sentinel logo"
+            width={38}
+            height={38}
+            unoptimized
+            className="h-9 w-9 rounded-xl shadow-[0_4px_14px_rgba(143,0,255,0.45)] ring-1 ring-[#B8860B]/45 transition-transform group-hover:scale-105"
+          />
           <div className="hidden sm:block">
-            <div className="text-sm font-bold tracking-wide text-white leading-tight">
-              SKYLINK SENTINEL
+            <div className="flex items-center gap-2 text-sm font-bold tracking-wide text-white leading-tight">
+              <span>SKYLINK SENTINEL</span>
+              <span className="rounded bg-[#8F00FF]/35 px-1.5 py-0.5 text-[10px] font-semibold text-[#FBBF24] ring-1 ring-[#B8860B]/40">
+                v2.0
+              </span>
             </div>
-            <div className="text-[11px] text-slate-300/80 leading-tight">
+            <div className="text-[11px] text-slate-300/85 leading-tight">
               Ground Station Reliability
             </div>
           </div>

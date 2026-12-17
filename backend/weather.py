@@ -225,16 +225,40 @@ def fetch_live_open_meteo_rain(latitude: float, longitude: float) -> dict:
     }
 
 
+_FORECAST_CACHE: dict[tuple[float, float, int], tuple[float, list[dict]]] = {}
+
+
 def fetch_hourly_open_meteo_forecast(latitude: float, longitude: float, hours: int = 24) -> list[dict]:
     """Fetch real multi-hour UTC precipitation forecast from Open-Meteo API."""
+    import time as _time
+
+    cache_key = (round(latitude, 3), round(longitude, 3), int(hours))
+    cached = _FORECAST_CACHE.get(cache_key)
+    if cached and (_time.monotonic() - cached[0]) < 300.0:
+        return [dict(item) for item in cached[1]]
+
     url = (
         f"https://api.open-meteo.com/v1/forecast"
         f"?latitude={latitude}&longitude={longitude}"
         f"&hourly=precipitation,rain,precipitation_probability,cloud_cover"
         f"&forecast_hours={hours}&timezone=UTC"
     )
-    resp = requests.get(url, timeout=10)
-    resp.raise_for_status()
+    last_exc: Optional[Exception] = None
+    resp = None
+    for attempt in range(2):
+        try:
+            resp = requests.get(url, timeout=15)
+            resp.raise_for_status()
+            break
+        except Exception as exc:
+            last_exc = exc
+            resp = None
+            if attempt == 0:
+                _time.sleep(0.5)
+    if resp is None:
+        assert last_exc is not None
+        raise last_exc
+
     hourly = resp.json().get("hourly", {})
     times = hourly.get("time", [])
     precips = hourly.get("precipitation", [])
@@ -256,6 +280,7 @@ def fetch_hourly_open_meteo_forecast(latitude: float, longitude: float, hours: i
                 "cloud_cover": cloud_val,
             }
         )
+    _FORECAST_CACHE[cache_key] = (_time.monotonic(), [dict(item) for item in result])
     return result
 
 

@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import * as THREE from "three";
 import { ChevronDown, HelpCircle, MapPin, Settings, UserCheck } from "lucide-react";
 import { api, StationConfig } from "@/lib/api";
@@ -978,20 +979,14 @@ export function AxonHeroSection() {
       <div className="pointer-events-none absolute inset-0 z-10">
         {/* Brand (Top-Left Transparent Glass Panel) */}
         <div className="pointer-events-auto absolute top-5 left-6 flex items-center gap-3.5 rounded-xl border border-white/20 bg-white/[0.06] px-3.5 py-2 backdrop-blur-xl shadow-[inset_0_1px_0_rgba(255,255,255,0.25),0_8px_32px_rgba(0,0,0,0.35)]">
-          <svg width="36" height="36" viewBox="0 0 40 40" aria-hidden="true">
-            <circle
-              cx="20"
-              cy="20"
-              r="18.5"
-              fill="none"
-              stroke="#ffffff"
-              strokeWidth="1.6"
-            />
-            <polygon
-              points="20,6 22.8,15.2 32,12 24.8,18.8 34,20 24.8,21.2 32,28 22.8,24.8 20,34 17.2,24.8 8,28 15.2,21.2 6,20 15.2,18.8 8,12 17.2,15.2"
-              fill="#ffffff"
-            />
-          </svg>
+          <Image
+            src="/icon.png"
+            alt="SkyLink Sentinel logo"
+            width={36}
+            height={36}
+            unoptimized
+            className="h-9 w-9 rounded-xl ring-1 ring-[#B8860B]/45"
+          />
           <div>
             <div className="text-[18px] font-bold text-white leading-none">
               SKYLINK SENTINEL

@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useState } from "react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { Radio, Lock, Sparkles, ArrowRight, ShieldCheck, AlertTriangle } from "lucide-react";
+import { Lock, Sparkles, ArrowRight, ShieldCheck, AlertTriangle } from "lucide-react";
 import {
   api,
   setControlApiKey,
@@ -114,8 +115,15 @@ export default function LandingLoginPage() {
   return (
     <div className="mx-auto flex min-h-[75vh] max-w-4xl flex-col items-center justify-center py-6">
       <div className="mb-8 text-center space-y-3">
-        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#8F00FF]/35 text-[#B8860B] ring-1 ring-[#B8860B]/40 shadow-lg">
-          <Radio className="h-7 w-7" aria-hidden="true" />
+        <div className="mx-auto flex h-16 w-16 items-center justify-center">
+          <Image
+            src="/icon.png"
+            alt="SkyLink Sentinel logo"
+            width={64}
+            height={64}
+            unoptimized
+            className="h-16 w-16 rounded-2xl ring-1 ring-[#B8860B]/45 shadow-lg"
+          />
         </div>
         <h1 className="text-3xl font-bold tracking-tight text-white">SKYLINK SENTINEL</h1>
         <p className="text-sm text-slate-300 max-w-xl">
