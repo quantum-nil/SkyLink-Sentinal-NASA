@@ -9,6 +9,7 @@ import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Optional
+from urllib.parse import urlencode
 
 import requests
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
@@ -50,10 +51,13 @@ from models import (
     MarketplaceListingUpdate,
     PassesResponse,
     SatellitePositionResponse,
+    SsoExchangeRequest,
     StationConfigUpdate,
     UserCreateRequest,
     UserLoginRequest,
     UserOut,
+    UserSignUpRequest,
+    UserUpdateRequest,
     WeatherAnalyzeRequest,
     WeatherAnalyzeResponse,
 )
@@ -560,11 +564,321 @@ def _user_to_dict(u: OperatorUserRecord) -> dict:
     return {
         "id": u.id,
         "username": u.username,
+        "email": getattr(u, "email", None),
         "display_name": u.display_name,
         "role": u.role,
+        "organization": getattr(u, "organization", None),
+        "auth_provider": getattr(u, "auth_provider", "LOCAL") or "LOCAL",
+        "sso_subject": getattr(u, "sso_subject", None),
         "is_active": bool(u.is_active),
         "created_at": u.created_at,
         "last_login_at": u.last_login_at,
+    }
+
+
+_sso_states: dict[str, dict] = {}
+
+
+def _ssojet_settings() -> dict:
+    issuer = os.getenv("SSOJET_ISSUER", "").strip().rstrip("/")
+    client_id = os.getenv("SSOJET_CLIENT_ID", "").strip()
+    client_secret = os.getenv("SSOJET_CLIENT_SECRET", "").strip()
+    redirect_uri = os.getenv("SSOJET_REDIRECT_URI", "http://localhost:3000/auth/callback").strip()
+    api_url = os.getenv("SSOJET_API_URL", "https://api.ssojet.com/api").strip().rstrip("/")
+    configured = bool(issuer and client_id)
+    return {
+        "configured": configured,
+        "issuer": issuer,
+        "client_id": client_id,
+        "client_secret": client_secret,
+        "redirect_uri": redirect_uri,
+        "api_url": api_url,
+    }
+
+
+@app.get("/api/auth/me")
+def get_current_identity(
+    actor: AuthActor = Depends(require_any_auth),
+    db: Session = Depends(get_db),
+):
+    user = db.query(OperatorUserRecord).filter(OperatorUserRecord.username == actor.username).first()
+    if user:
+        return {"authenticated": True, **_user_to_dict(user)}
+    return {
+        "authenticated": True,
+        "id": 0,
+        "username": actor.username,
+        "email": None,
+        "display_name": actor.username,
+        "role": actor.role.upper(),
+        "organization": "SkyLink Ground Station",
+        "auth_provider": "API_KEY",
+        "sso_subject": None,
+        "is_active": True,
+        "created_at": utc_now_iso(),
+        "last_login_at": utc_now_iso(),
+    }
+
+
+@app.post("/api/auth/signup")
+def signup_operator(req: UserSignUpRequest, db: Session = Depends(get_db)):
+    uname = req.username.strip().lower()
+    email_norm = req.email.strip().lower()
+    if "@" not in email_norm or "." not in email_norm.split("@")[-1]:
+        raise HTTPException(status_code=400, detail="Please provide a valid email address.")
+    if db.query(OperatorUserRecord).filter(OperatorUserRecord.username == uname).first():
+        raise HTTPException(status_code=409, detail=f"Username '{uname}' is already registered.")
+    if db.query(OperatorUserRecord).filter(OperatorUserRecord.email == email_norm).first():
+        raise HTTPException(status_code=409, detail=f"Email '{email_norm}' is already registered.")
+
+    # Self-signup is restricted to VIEWER or OPERATOR (least-privilege; ADMIN requires admin promotion)
+    req_role = req.requested_role.strip().upper()
+    role_norm = "OPERATOR" if req_role == "OPERATOR" else "VIEWER"
+
+    user = OperatorUserRecord(
+        username=uname,
+        email=email_norm,
+        display_name=req.display_name.strip(),
+        role=role_norm,
+        organization=req.organization.strip() or "SkyLink Ground Lab",
+        auth_provider="LOCAL",
+        password_hash=hash_password(req.password),
+        api_token=f"skl_{secrets.token_hex(20)}",
+        is_active=True,
+        created_at=utc_now_iso(),
+        last_login_at=utc_now_iso(),
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+
+    _log_system_event(
+        db,
+        event_type="AUTH_SIGNUP",
+        description=f"New {role_norm} account '{uname}' ({email_norm}) registered via Sign-Up.",
+        data_source="OPERATOR_AUTH",
+        actor_username=user.username,
+        actor_role=user.role.upper(),
+        output_values=_user_to_dict(user),
+    )
+    return {
+        "authenticated": True,
+        "token": user.api_token,
+        "username": user.username,
+        "email": user.email,
+        "display_name": user.display_name,
+        "organization": user.organization,
+        "auth_provider": user.auth_provider,
+        "role": user.role.lower(),
+        "timestamp": utc_now_iso(),
+    }
+
+
+@app.get("/api/auth/ssojet/config")
+def get_ssojet_config():
+    cfg = _ssojet_settings()
+    return {
+        "configured": cfg["configured"],
+        "mode": "SSOJET_LIVE" if cfg["configured"] else "SSOJET_UNCONFIGURED",
+        "issuer": cfg["issuer"] or None,
+        "client_id": cfg["client_id"] or None,
+        "redirect_uri": cfg["redirect_uri"],
+        "api_url": cfg["api_url"],
+        "supported_idps": [
+            "Okta",
+            "Microsoft Entra ID",
+            "Google Workspace",
+            "SAML 2.0",
+            "OpenID Connect (OIDC)",
+        ],
+    }
+
+
+@app.get("/api/auth/ssojet/authorize")
+def get_ssojet_authorize_url(
+    login_hint: Optional[str] = Query(None, description="Enterprise email or domain hint"),
+    code_challenge: Optional[str] = Query(None, description="PKCE S256 code_challenge"),
+    redirect_uri: Optional[str] = Query(None),
+):
+    cfg = _ssojet_settings()
+    if not cfg["configured"]:
+        raise HTTPException(
+            status_code=503,
+            detail="SSOJet OIDC is not configured on this server. Set SSOJET_ISSUER and SSOJET_CLIENT_ID in .env.",
+        )
+
+    state = secrets.token_urlsafe(24)
+    target_redirect = (redirect_uri or cfg["redirect_uri"]).strip()
+    _sso_states[state] = {
+        "created_at": datetime.now(timezone.utc).timestamp(),
+        "redirect_uri": target_redirect,
+    }
+    # Prune stale states older than 15 minutes
+    cutoff = datetime.now(timezone.utc).timestamp() - 900
+    for k in [k for k, v in _sso_states.items() if v["created_at"] < cutoff]:
+        _sso_states.pop(k, None)
+
+    params = {
+        "client_id": cfg["client_id"],
+        "response_type": "code",
+        "scope": "openid email profile",
+        "redirect_uri": target_redirect,
+        "state": state,
+    }
+    if code_challenge:
+        params["code_challenge"] = code_challenge
+        params["code_challenge_method"] = "S256"
+    if login_hint and login_hint.strip():
+        params["login_hint"] = login_hint.strip()
+
+    authorize_url = f"{cfg['issuer']}/authorize?{urlencode(params)}"
+    return {
+        "authorize_url": authorize_url,
+        "state": state,
+        "redirect_uri": target_redirect,
+        "issuer": cfg["issuer"],
+    }
+
+
+@app.post("/api/auth/ssojet/exchange")
+def exchange_ssojet_code(req: SsoExchangeRequest, db: Session = Depends(get_db)):
+    cfg = _ssojet_settings()
+    if not cfg["configured"]:
+        raise HTTPException(
+            status_code=503,
+            detail="SSOJet OIDC is not configured on this server. Set SSOJET_ISSUER and SSOJET_CLIENT_ID in .env.",
+        )
+
+    if req.state:
+        st_entry = _sso_states.pop(req.state, None)
+        if not st_entry:
+            raise HTTPException(status_code=400, detail="Invalid or expired SSOJet OIDC state parameter.")
+        redirect_uri = req.redirect_uri or st_entry["redirect_uri"]
+    else:
+        redirect_uri = req.redirect_uri or cfg["redirect_uri"]
+
+    token_payload = {
+        "grant_type": "authorization_code",
+        "code": req.code,
+        "redirect_uri": redirect_uri,
+        "client_id": cfg["client_id"],
+    }
+    if cfg["client_secret"]:
+        token_payload["client_secret"] = cfg["client_secret"]
+    if req.code_verifier:
+        token_payload["code_verifier"] = req.code_verifier
+
+    token_url = f"{cfg['issuer']}/token"
+    try:
+        tok_resp = requests.post(token_url, data=token_payload, timeout=10)
+        if tok_resp.status_code >= 400:
+            raise HTTPException(
+                status_code=401,
+                detail=f"SSOJet token exchange failed ({tok_resp.status_code}).",
+            )
+        tokens = tok_resp.json()
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Unable to reach SSOJet token endpoint: {exc}")
+
+    access_token = tokens.get("access_token")
+    if not access_token:
+        raise HTTPException(status_code=401, detail="SSOJet token response missing access_token.")
+
+    profile = None
+    for userinfo_path in ("/oauth/userinfo", "/userinfo"):
+        try:
+            ui_resp = requests.get(
+                f"{cfg['issuer']}{userinfo_path}",
+                headers={"Authorization": f"Bearer {access_token}"},
+                timeout=10,
+            )
+            if ui_resp.status_code == 200:
+                profile = ui_resp.json()
+                break
+        except Exception:
+            continue
+
+    if not profile:
+        raise HTTPException(status_code=401, detail="Unable to retrieve user profile from SSOJet userinfo.")
+
+    sub = str(profile.get("sub") or profile.get("user_id") or "")
+    email = (profile.get("email") or "").strip().lower() or None
+    display_name = (
+        profile.get("name")
+        or profile.get("preferred_username")
+        or (email.split("@")[0] if email else "sso-operator")
+    ).strip()
+    org = (
+        profile.get("organization")
+        or profile.get("org_name")
+        or (email.split("@")[1] if email and "@" in email else "SSOJet Enterprise")
+    )
+
+    user = None
+    if sub:
+        user = db.query(OperatorUserRecord).filter(OperatorUserRecord.sso_subject == sub).first()
+    if not user and email:
+        user = db.query(OperatorUserRecord).filter(OperatorUserRecord.email == email).first()
+
+    if user:
+        if not user.is_active:
+            raise HTTPException(status_code=403, detail="Account is suspended. Contact your administrator.")
+        user.auth_provider = "SSOJET_OIDC"
+        if sub:
+            user.sso_subject = sub
+        user.last_login_at = utc_now_iso()
+        db.commit()
+    else:
+        base_uname = (
+            (profile.get("preferred_username") or (email.split("@")[0] if email else "sso_user"))
+            .strip()
+            .lower()
+            .replace(" ", "_")
+        )[:48]
+        uname = base_uname
+        suffix = 1
+        while db.query(OperatorUserRecord).filter(OperatorUserRecord.username == uname).first():
+            uname = f"{base_uname}_{suffix}"
+            suffix += 1
+        user = OperatorUserRecord(
+            username=uname,
+            email=email,
+            display_name=display_name,
+            role="OPERATOR",
+            organization=org,
+            auth_provider="SSOJET_OIDC",
+            sso_subject=sub or None,
+            password_hash=hash_password(secrets.token_hex(24)),
+            api_token=f"skl_{secrets.token_hex(20)}",
+            is_active=True,
+            created_at=utc_now_iso(),
+            last_login_at=utc_now_iso(),
+        )
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+
+    _log_system_event(
+        db,
+        event_type="AUTH_SSO_LOGIN",
+        description=f"SSOJet OIDC sign-in for '{user.username}' ({user.role}, org={user.organization}).",
+        data_source="SSOJET_OIDC",
+        actor_username=user.username,
+        actor_role=user.role.upper(),
+        output_values=_user_to_dict(user),
+    )
+    return {
+        "authenticated": True,
+        "token": user.api_token,
+        "username": user.username,
+        "email": user.email,
+        "display_name": user.display_name,
+        "organization": user.organization,
+        "auth_provider": user.auth_provider,
+        "role": user.role.lower(),
+        "timestamp": utc_now_iso(),
     }
 
 
@@ -592,8 +906,11 @@ def create_operator_user(
 
     user = OperatorUserRecord(
         username=uname,
+        email=req.email.strip().lower() if req.email else None,
         display_name=req.display_name.strip(),
         role=role_norm,
+        organization=req.organization.strip() if req.organization else "SkyLink Ground Station",
+        auth_provider="LOCAL",
         password_hash=hash_password(req.password),
         api_token=f"skl_{secrets.token_hex(20)}",
         is_active=True,
@@ -606,6 +923,48 @@ def create_operator_user(
         db,
         event_type="USER_MANAGEMENT",
         description=f"Admin '{actor.username}' created {role_norm} account '{uname}'.",
+        data_source="OPERATOR_AUTH",
+        actor_username=actor.username,
+        actor_role=actor.role.upper(),
+        output_values=_user_to_dict(user),
+    )
+    return _user_to_dict(user)
+
+
+@app.patch("/api/users/{user_id}", response_model=UserOut)
+def update_operator_user(
+    user_id: int,
+    req: UserUpdateRequest,
+    db: Session = Depends(get_db),
+    actor: AuthActor = Depends(require_admin_auth),
+):
+    user = db.query(OperatorUserRecord).filter(OperatorUserRecord.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found.")
+    if req.role is not None:
+        role_norm = req.role.strip().upper()
+        if role_norm not in {"VIEWER", "OPERATOR", "ADMIN"}:
+            raise HTTPException(status_code=400, detail="Role must be VIEWER, OPERATOR, or ADMIN.")
+        if user.username == "admin" and role_norm != "ADMIN":
+            raise HTTPException(status_code=400, detail="Cannot demote primary admin account.")
+        user.role = role_norm
+    if req.is_active is not None:
+        if user.username == "admin" and not req.is_active:
+            raise HTTPException(status_code=400, detail="Cannot deactivate primary admin account.")
+        user.is_active = bool(req.is_active)
+    if req.display_name is not None:
+        user.display_name = req.display_name.strip()
+    if req.email is not None:
+        user.email = req.email.strip().lower() or None
+    if req.organization is not None:
+        user.organization = req.organization.strip() or None
+
+    db.commit()
+    db.refresh(user)
+    _log_system_event(
+        db,
+        event_type="USER_MANAGEMENT",
+        description=f"Admin '{actor.username}' updated identity '{user.username}' (role={user.role}, active={user.is_active}).",
         data_source="OPERATOR_AUTH",
         actor_username=actor.username,
         actor_role=actor.role.upper(),

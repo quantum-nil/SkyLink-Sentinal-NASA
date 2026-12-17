@@ -220,8 +220,12 @@ class OperatorUserRecord(Base):
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     username = Column(String(64), unique=True, index=True, nullable=False)
+    email = Column(String(255), nullable=True, index=True)
     display_name = Column(String(128), nullable=False)
     role = Column(String(32), default="OPERATOR", nullable=False)  # VIEWER, OPERATOR, ADMIN
+    organization = Column(String(128), nullable=True)
+    auth_provider = Column(String(64), default="LOCAL", nullable=False)  # LOCAL, SSOJET_OIDC
+    sso_subject = Column(String(255), nullable=True)
     password_hash = Column(String(256), nullable=False)
     api_token = Column(String(128), unique=True, index=True, nullable=False)
     is_active = Column(Boolean, default=True)
@@ -311,6 +315,20 @@ def init_db():
                 conn.exec_driver_sql(
                     "ALTER TABLE system_events ADD COLUMN actor_role VARCHAR(32) DEFAULT 'SYSTEM'"
                 )
+            usr_cols = {
+                row[1]
+                for row in conn.exec_driver_sql("PRAGMA table_info(operator_users)").fetchall()
+            }
+            if "email" not in usr_cols:
+                conn.exec_driver_sql("ALTER TABLE operator_users ADD COLUMN email VARCHAR(255)")
+            if "organization" not in usr_cols:
+                conn.exec_driver_sql("ALTER TABLE operator_users ADD COLUMN organization VARCHAR(128)")
+            if "auth_provider" not in usr_cols:
+                conn.exec_driver_sql(
+                    "ALTER TABLE operator_users ADD COLUMN auth_provider VARCHAR(64) DEFAULT 'LOCAL'"
+                )
+            if "sso_subject" not in usr_cols:
+                conn.exec_driver_sql("ALTER TABLE operator_users ADD COLUMN sso_subject VARCHAR(255)")
             flt_cols = {
                 row[1]
                 for row in conn.exec_driver_sql("PRAGMA table_info(fault_events)").fetchall()

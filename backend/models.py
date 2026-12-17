@@ -218,15 +218,45 @@ class UserLoginRequest(BaseModel):
 class UserCreateRequest(BaseModel):
     username: str = Field(..., min_length=2, max_length=64)
     display_name: str = Field(..., min_length=2, max_length=128)
+    email: Optional[str] = Field(None, max_length=255)
+    organization: Optional[str] = Field(None, max_length=128)
     role: str = Field("OPERATOR", description="VIEWER, OPERATOR, or ADMIN")
     password: str = Field(..., min_length=4, max_length=128)
+
+
+class UserSignUpRequest(BaseModel):
+    username: str = Field(..., min_length=2, max_length=64)
+    email: str = Field(..., min_length=5, max_length=255)
+    display_name: str = Field(..., min_length=2, max_length=128)
+    organization: str = Field("SkyLink Ground Lab", min_length=2, max_length=128)
+    password: str = Field(..., min_length=6, max_length=128)
+    requested_role: str = Field("VIEWER", description="VIEWER or OPERATOR")
+
+
+class UserUpdateRequest(BaseModel):
+    display_name: Optional[str] = Field(None, min_length=2, max_length=128)
+    email: Optional[str] = Field(None, max_length=255)
+    organization: Optional[str] = Field(None, max_length=128)
+    role: Optional[str] = Field(None, description="VIEWER, OPERATOR, or ADMIN")
+    is_active: Optional[bool] = None
+
+
+class SsoExchangeRequest(BaseModel):
+    code: str = Field(..., min_length=1)
+    state: Optional[str] = None
+    code_verifier: Optional[str] = None
+    redirect_uri: Optional[str] = None
 
 
 class UserOut(BaseModel):
     id: int
     username: str
+    email: Optional[str] = None
     display_name: str
     role: str
+    organization: Optional[str] = None
+    auth_provider: str = "LOCAL"
+    sso_subject: Optional[str] = None
     is_active: bool
     created_at: str
     last_login_at: Optional[str] = None

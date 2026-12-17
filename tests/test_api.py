@@ -639,3 +639,74 @@ def test_sdr_bridge_eb_n0_and_spectrum_history():
     sensors = client.get("/api/hardware/sensors").json()
     assert sensors["sdr"]["fresh"] is True
     assert sensors["sdr"]["eb_n0_db"] == 19.74
+
+
+def test_ssojet_oidc_signup_identity_and_rbac_update(monkeypatch):
+    import os
+
+    admin_pw = os.getenv("DEFAULT_ADMIN_PASSWORD", "skylink-admin")
+    admin_login = client.post("/api/auth/login", json={"username": "admin", "password": admin_pw})
+    assert admin_login.status_code == 200
+    admin_headers = {"X-API-Key": admin_login.json()["token"]}
+
+    # Cleanup leftover signup test user if present
+    for u in client.get("/api/users", headers=admin_headers).json()["users"]:
+        if u["username"] == "ssojet_signup_user":
+            client.delete(f"/api/users/{u['id']}", headers=admin_headers)
+
+    # 1. Self-service Sign-Up
+    signup_res = client.post(
+        "/api/auth/signup",
+        json={
+            "username": "ssojet_signup_user",
+            "email": "ssojet_signup_user@university.edu",
+            "display_name": "SSOJet Signup User",
+            "organization": "University CubeSat Lab",
+            "password": "secure-password-123",
+            "requested_role": "OPERATOR",
+        },
+    )
+    assert signup_res.status_code == 200
+    signup_data = signup_res.json()
+    assert signup_data["authenticated"] is True
+    assert signup_data["role"] == "operator"
+    assert signup_data["email"] == "ssojet_signup_user@university.edu"
+
+    # 2. Verify /api/auth/me returns full identity profile
+    me_res = client.get("/api/auth/me", headers={"X-API-Key": signup_data["token"]})
+    assert me_res.status_code == 200
+    me = me_res.json()
+    assert me["username"] == "ssojet_signup_user"
+    assert me["organization"] == "University CubeSat Lab"
+    assert me["auth_provider"] == "LOCAL"
+
+    # 3. Admin updates user role & suspends/reactivates via PATCH /api/users/{id}
+    patch_res = client.patch(
+        f"/api/users/{me['id']}",
+        headers=admin_headers,
+        json={"role": "VIEWER", "is_active": False},
+    )
+    assert patch_res.status_code == 200
+    assert patch_res.json()["role"] == "VIEWER"
+    assert patch_res.json()["is_active"] is False
+
+    # 4. SSOJet config & PKCE authorize URL generation when configured
+    cfg_res = client.get("/api/auth/ssojet/config")
+    assert cfg_res.status_code == 200
+    assert "Okta" in cfg_res.json()["supported_idps"]
+
+    monkeypatch.setenv("SSOJET_ISSUER", "https://demo.auth.ssojet.com")
+    monkeypatch.setenv("SSOJET_CLIENT_ID", "client_demo_123")
+    auth_url_res = client.get(
+        "/api/auth/ssojet/authorize?login_hint=alice@org.com&code_challenge=abc123challenge"
+    )
+    assert auth_url_res.status_code == 200
+    auth_data = auth_url_res.json()
+    assert "https://demo.auth.ssojet.com/authorize?" in auth_data["authorize_url"]
+    assert "code_challenge=abc123challenge" in auth_data["authorize_url"]
+    assert "code_challenge_method=S256" in auth_data["authorize_url"]
+    assert "login_hint=alice%40org.com" in auth_data["authorize_url"]
+
+    # Cleanup
+    del_res = client.delete(f"/api/users/{me['id']}", headers=admin_headers)
+    assert del_res.status_code == 200

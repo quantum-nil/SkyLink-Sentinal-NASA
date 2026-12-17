@@ -305,11 +305,25 @@ export interface SystemEvent {
 export interface OperatorUser {
   id: number;
   username: string;
+  email?: string | null;
   display_name: string;
   role: "VIEWER" | "OPERATOR" | "ADMIN";
+  organization?: string | null;
+  auth_provider?: string;
+  sso_subject?: string | null;
   is_active: boolean;
   created_at: string;
   last_login_at: string | null;
+}
+
+export interface SsoJetConfigResponse {
+  configured: boolean;
+  mode: "SSOJET_LIVE" | "SSOJET_UNCONFIGURED";
+  issuer: string | null;
+  client_id: string | null;
+  redirect_uri: string;
+  api_url: string;
+  supported_idps: string[];
 }
 
 export interface SdrTelemetryPayload {
@@ -433,15 +447,89 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ username, password }),
     }),
+  signupOperator: (payload: {
+    username: string;
+    email: string;
+    display_name: string;
+    organization: string;
+    password: string;
+    requested_role?: "VIEWER" | "OPERATOR";
+  }) =>
+    fetchJson<{
+      authenticated: boolean;
+      token: string;
+      username: string;
+      email: string;
+      display_name: string;
+      organization: string;
+      auth_provider: string;
+      role: string;
+      timestamp: string;
+    }>("/api/auth/signup", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  getCurrentIdentity: () =>
+    fetchJson<OperatorUser & { authenticated: boolean }>("/api/auth/me"),
+  getSsoJetConfig: () => fetchJson<SsoJetConfigResponse>("/api/auth/ssojet/config"),
+  getSsoJetAuthorizeUrl: (loginHint?: string, codeChallenge?: string, redirectUri?: string) => {
+    const params = new URLSearchParams();
+    if (loginHint) params.set("login_hint", loginHint);
+    if (codeChallenge) params.set("code_challenge", codeChallenge);
+    if (redirectUri) params.set("redirect_uri", redirectUri);
+    const q = params.toString();
+    return fetchJson<{
+      authorize_url: string;
+      state: string;
+      redirect_uri: string;
+      issuer: string;
+    }>(`/api/auth/ssojet/authorize${q ? `?${q}` : ""}`);
+  },
+  exchangeSsoJetCode: (payload: {
+    code: string;
+    state?: string;
+    code_verifier?: string;
+    redirect_uri?: string;
+  }) =>
+    fetchJson<{
+      authenticated: boolean;
+      token: string;
+      username: string;
+      email?: string | null;
+      display_name: string;
+      organization?: string | null;
+      auth_provider: string;
+      role: string;
+      timestamp: string;
+    }>("/api/auth/ssojet/exchange", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
   getUsers: () => fetchJson<{ users: OperatorUser[]; count: number }>("/api/users"),
   createUser: (payload: {
     username: string;
     display_name: string;
+    email?: string;
+    organization?: string;
     role: "VIEWER" | "OPERATOR" | "ADMIN";
     password: string;
   }) =>
     fetchJson<OperatorUser>("/api/users", {
       method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateUser: (
+    userId: number,
+    payload: {
+      display_name?: string;
+      email?: string;
+      organization?: string;
+      role?: "VIEWER" | "OPERATOR" | "ADMIN";
+      is_active?: boolean;
+    }
+  ) =>
+    fetchJson<OperatorUser>(`/api/users/${userId}`, {
+      method: "PATCH",
       body: JSON.stringify(payload),
     }),
   deleteUser: (userId: number) =>

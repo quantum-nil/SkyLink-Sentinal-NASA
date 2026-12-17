@@ -565,28 +565,69 @@ export default function SettingsPage() {
               {users.map((u) => (
                 <div
                   key={u.id}
-                  className="liquid-glass-tile flex items-center justify-between gap-2 px-3 py-2 text-xs"
+                  className="liquid-glass-tile flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs"
                 >
                   <div>
-                    <div className="font-semibold text-white">
-                      {u.display_name}{" "}
+                    <div className="flex flex-wrap items-center gap-1.5 font-semibold text-white">
+                      <span>{u.display_name}</span>
                       <span className="font-mono text-slate-400">(@{u.username})</span>
+                      <span className="rounded-full border border-[#8F00FF]/45 bg-[#8F00FF]/20 px-2 py-0.5 text-[10px] font-mono text-white">
+                        {u.auth_provider || "LOCAL"}
+                      </span>
                     </div>
-                    <div className="text-[11px] text-slate-400">
-                      Role:{" "}
-                      <span className="font-semibold text-[#FBBF24]">{u.role}</span> • Last login:{" "}
-                      {u.last_login_at ? `${u.last_login_at.slice(0, 19)}Z` : "Never"}
+                    <div className="text-[11px] text-slate-400 mt-0.5">
+                      {u.email ? `${u.email} · ` : ""}
+                      {u.organization ? `${u.organization} · ` : ""}
+                      Last login: {u.last_login_at ? `${u.last_login_at.slice(0, 19)}Z` : "Never"}
                     </div>
                   </div>
-                  {u.username !== "admin" && (
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteUser(u.id, u.username)}
-                      className="rounded border border-rose-500/40 bg-rose-500/10 px-2 py-1 text-[11px] text-rose-300 hover:bg-rose-500/20"
-                    >
-                      Remove
-                    </button>
-                  )}
+                  <div className="flex items-center gap-1.5">
+                    {u.username !== "admin" ? (
+                      <>
+                        <select
+                          aria-label={`Role for ${u.username}`}
+                          value={u.role}
+                          onChange={async (e) => {
+                            const nextRole = e.target.value as "VIEWER" | "OPERATOR" | "ADMIN";
+                            const updated = await api.updateUser(u.id, { role: nextRole });
+                            setUsers((prev) => prev.map((x) => (x.id === u.id ? updated : x)));
+                            setMsg(`Updated '${u.username}' role to ${nextRole}.`);
+                          }}
+                          className="liquid-input px-2 py-1 text-[11px]"
+                        >
+                          <option value="VIEWER" className="bg-[#000000]">VIEWER</option>
+                          <option value="OPERATOR" className="bg-[#000000]">OPERATOR</option>
+                          <option value="ADMIN" className="bg-[#000000]">ADMIN</option>
+                        </select>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const updated = await api.updateUser(u.id, { is_active: !u.is_active });
+                            setUsers((prev) => prev.map((x) => (x.id === u.id ? updated : x)));
+                            setMsg(`${updated.is_active ? "Activated" : "Suspended"} '${u.username}'.`);
+                          }}
+                          className={`rounded px-2 py-1 text-[11px] font-semibold border ${
+                            u.is_active
+                              ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-300"
+                              : "border-amber-400/40 bg-amber-500/15 text-amber-300"
+                          }`}
+                        >
+                          {u.is_active ? "Active" : "Suspended"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteUser(u.id, u.username)}
+                          className="rounded border border-rose-500/40 bg-rose-500/10 px-2 py-1 text-[11px] text-rose-300 hover:bg-rose-500/20"
+                        >
+                          Remove
+                        </button>
+                      </>
+                    ) : (
+                      <span className="rounded-full border border-[#B8860B]/40 bg-[#B8860B]/20 px-2.5 py-0.5 text-[10px] font-bold text-[#FBBF24]">
+                        PRIMARY ADMIN
+                      </span>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
