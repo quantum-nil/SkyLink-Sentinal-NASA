@@ -1358,7 +1358,86 @@ def _compute_sla_scorecard(db: Session) -> dict:
     acked_count = sum(1 for f in degraded if f.acknowledged)
     ack_rate_pct = round(100.0 * acked_count / len(degraded), 1) if degraded else None
 
+    cfg = _get_config(db)
+    avail_pts = round(35.0 * (availability_pct / 100.0), 1) if availability_pct is not None else 15.0
+    ack_pts = round(20.0 * (ack_rate_pct / 100.0), 1) if ack_rate_pct is not None else 20.0
+    cal_pts = (10.0 if cfg.last_calibrated_at else 0.0) + (
+        10.0 if getattr(cfg, "limit_switches_verified", False) else 0.0
+    )
+
+    active_nid = _runtime_state.get("active_norad_id", 25544)
+    sat_rec = db.query(SatelliteRecord).filter(SatelliteRecord.norad_id == active_nid).first()
+    tle_pts = 0.0
+    tle_detail = "No cached TLE for active satellite yet"
+    if sat_rec and sat_rec.tle_epoch:
+        ep_dt = _parse_iso_dt(sat_rec.tle_epoch)
+        if ep_dt is not None:
+            age_h = (datetime.now(timezone.utc) - ep_dt).total_seconds() / 3600.0
+            if age_h <= 24.0:
+                tle_pts = 15.0
+                tle_detail = f"Fresh TLE ({age_h:.1f}h old)"
+            elif age_h <= 72.0:
+                tle_pts = 8.0
+                tle_detail = f"Aging TLE ({age_h:.1f}h old)"
+            else:
+                tle_detail = f"Stale TLE ({age_h:.1f}h old)"
+
+    interlock_pts = 10.0 if cfg.auto_tracking_enabled else 4.0
+    readiness_score = round(min(100.0, avail_pts + ack_pts + cal_pts + tle_pts + interlock_pts), 1)
+    if readiness_score >= 85.0:
+        readiness_grade = "A"
+    elif readiness_score >= 70.0:
+        readiness_grade = "B"
+    elif readiness_score >= 50.0:
+        readiness_grade = "C"
+    else:
+        readiness_grade = "D"
+
+    readiness_checks = [
+        {
+            "name": "Link Availability",
+            "points": avail_pts,
+            "max_points": 35.0,
+            "status": "PASS" if avail_pts >= 28.0 else "WARN",
+            "detail": f"{availability_pct:.1f}% nominal checks" if availability_pct is not None else "Awaiting telemetry samples",
+        },
+        {
+            "name": "Incident Ack & Recovery",
+            "points": ack_pts,
+            "max_points": 20.0,
+            "status": "PASS" if ack_pts >= 16.0 else "WARN",
+            "detail": f"{acked_count}/{len(degraded)} incidents acknowledged" if degraded else "Zero open degraded faults",
+        },
+        {
+            "name": "Calibration & Limit Switches",
+            "points": cal_pts,
+            "max_points": 20.0,
+            "status": "PASS" if cal_pts == 20.0 else ("WARN" if cal_pts > 0 else "FAIL"),
+            "detail": (
+                "Calibrated & limit switches verified"
+                if cal_pts == 20.0
+                else ("Calibrated, limits unverified" if cfg.last_calibrated_at else "Pending calibration wizard")
+            ),
+        },
+        {
+            "name": "Orbital TLE Freshness",
+            "points": tle_pts,
+            "max_points": 15.0,
+            "status": "PASS" if tle_pts == 15.0 else ("WARN" if tle_pts > 0 else "FAIL"),
+            "detail": tle_detail,
+        },
+        {
+            "name": "Tracking Safety Interlock",
+            "points": interlock_pts,
+            "max_points": 10.0,
+            "status": "PASS" if cfg.auto_tracking_enabled else "WARN",
+            "detail": "Auto-tracking armed" if cfg.auto_tracking_enabled else "Safety interlock locked",
+        },
+    ]
+
     return {
+        "station_name": cfg.station_name,
+        "station_coordinates": {"lat": cfg.latitude, "lon": cfg.longitude, "elevation_m": cfg.elevation_m},
         "link_availability_pct": availability_pct,
         "mtbf_minutes": mtbf_minutes,
         "mttr_minutes": mttr_minutes,
@@ -1366,6 +1445,9 @@ def _compute_sla_scorecard(db: Session) -> dict:
         "total_incidents": len(degraded),
         "acknowledged_incidents": acked_count,
         "total_telemetry_samples": total_samples,
+        "readiness_score": readiness_score,
+        "readiness_grade": readiness_grade,
+        "readiness_checks": readiness_checks,
         "root_cause_breakdown": [
             {"category": k, "count": v} for k, v in root_cause_counts.items()
         ],

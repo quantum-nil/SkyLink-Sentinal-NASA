@@ -745,7 +745,17 @@ export interface IncidentPostMortem {
   is_simulated: boolean;
 }
 
+export interface ReadinessCheckItem {
+  name: string;
+  points: number;
+  max_points: number;
+  status: "PASS" | "WARN" | "FAIL";
+  detail: string;
+}
+
 export interface SlaScorecardResponse {
+  station_name?: string;
+  station_coordinates?: { lat: number; lon: number; elevation_m: number };
   link_availability_pct: number | null;
   mtbf_minutes: number | null;
   mttr_minutes: number | null;
@@ -753,6 +763,9 @@ export interface SlaScorecardResponse {
   total_incidents: number;
   acknowledged_incidents: number;
   total_telemetry_samples: number;
+  readiness_score?: number;
+  readiness_grade?: "A" | "B" | "C" | "D";
+  readiness_checks?: ReadinessCheckItem[];
   root_cause_breakdown: Array<{ category: string; count: number }>;
   post_mortems: IncidentPostMortem[];
   generated_at: string;

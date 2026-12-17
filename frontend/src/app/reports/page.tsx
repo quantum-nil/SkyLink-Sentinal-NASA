@@ -227,6 +227,68 @@ export default function ReportsPage() {
         )}
       </section>
 
+      {/* Station Readiness & Insurable SLA Certificate */}
+      {sla && sla.readiness_score !== undefined && (
+        <section className="rounded-xl liquid-glass border-[#B8860B]/40 p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-semibold text-white flex items-center gap-2">
+                <ShieldCheck className="h-5 w-5 text-[#B8860B]" aria-hidden="true" />
+                Station Readiness &amp; SLA Certificate
+              </h2>
+              <p className="text-xs text-slate-400">
+                {sla.station_name || "SkyLink Ground Station"} ·{" "}
+                {sla.station_coordinates
+                  ? `${sla.station_coordinates.lat.toFixed(3)}°, ${sla.station_coordinates.lon.toFixed(3)}°`
+                  : ""}{" "}
+                · Issued {sla.generated_at.replace("T", " ").slice(0, 19)} UTC
+              </p>
+            </div>
+
+            <div className="flex items-center gap-3">
+              <div className="rounded-xl border border-[#B8860B]/50 bg-[#000370]/50 px-4 py-2 text-center">
+                <div className="text-[10px] uppercase tracking-wider text-slate-300">
+                  Readiness Score
+                </div>
+                <div className="text-xl font-bold font-mono text-[#FBBF24]">
+                  {sla.readiness_score.toFixed(0)}/100 · Grade {sla.readiness_grade}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 px-3 py-2 text-xs font-semibold text-white hover:bg-white/20"
+              >
+                <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                Print Certificate
+              </button>
+            </div>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            {(sla.readiness_checks || []).map((chk) => (
+              <div key={chk.name} className="liquid-glass-tile p-3 space-y-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-xs font-semibold text-white">{chk.name}</span>
+                  <span
+                    className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                      chk.status === "PASS"
+                        ? "bg-emerald-500/20 text-emerald-300"
+                        : chk.status === "WARN"
+                        ? "bg-amber-500/20 text-amber-300"
+                        : "bg-rose-500/20 text-rose-300"
+                    }`}
+                  >
+                    {chk.points}/{chk.max_points}
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-400">{chk.detail}</div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Business Pitchathon ROI & Cost-Savings Calculator */}
       <section className="rounded-xl liquid-glass p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">

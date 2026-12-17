@@ -304,6 +304,9 @@ def test_sla_scorecard_and_postmortem_export():
     assert "mtbf_minutes" in sla
     assert "mttr_minutes" in sla
     assert "root_cause_breakdown" in sla
+    assert 0.0 <= sla["readiness_score"] <= 100.0
+    assert sla["readiness_grade"] in ("A", "B", "C", "D")
+    assert len(sla["readiness_checks"]) == 5
     assert isinstance(sla["post_mortems"], list)
 
     csv_res = client.get("/api/reports/export/sla-postmortem")
