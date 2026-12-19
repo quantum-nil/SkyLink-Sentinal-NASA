@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   build-windows-exe:
@@ -51,22 +52,55 @@ jobs:
         shell: pwsh
         run: ./desktop/build_exe.ps1 -SkipVenv
 
-      - name: Optional Authenticode Code Signing (when signing secrets are configured)
+      - name: Check configured signing methods
+        id: signing
+        env:
+          WINDOWS_PFX_BASE64: ${{ secrets.WINDOWS_PFX_BASE64 }}
+          WINDOWS_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          SIGNPATH_ORG_ID: ${{ secrets.SIGNPATH_ORG_ID }}
+          SIGNPATH_PROJECT_SLUG: ${{ secrets.SIGNPATH_PROJECT_SLUG }}
+          SIGNPATH_SIGNING_POLICY_SLUG: ${{ secrets.SIGNPATH_SIGNING_POLICY_SLUG }}
+        shell: pwsh
+        run: |
+          $hasPfx = (-not [string]::IsNullOrWhiteSpace($env:WINDOWS_PFX_BASE64)) -and (-not [string]::IsNullOrWhiteSpace($env:WINDOWS_PFX_PASSWORD))
+          $hasSignPath = (-not [string]::IsNullOrWhiteSpace($env:SIGNPATH_API_TOKEN)) -and (-not [string]::IsNullOrWhiteSpace($env:SIGNPATH_ORG_ID)) -and (-not [string]::IsNullOrWhiteSpace($env:SIGNPATH_PROJECT_SLUG)) -and (-not [string]::IsNullOrWhiteSpace($env:SIGNPATH_SIGNING_POLICY_SLUG))
+          "pfx=$hasPfx" >> $env:GITHUB_OUTPUT
+          "signpath=$hasSignPath" >> $env:GITHUB_OUTPUT
+
+      - name: Optional Authenticode Code Signing (.pfx via signtool.exe)
+        if: steps.signing.outputs.pfx == 'True'
         env:
           WINDOWS_PFX_BASE64: ${{ secrets.WINDOWS_PFX_BASE64 }}
           WINDOWS_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
         shell: pwsh
         run: |
-          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_PFX_BASE64) -or [string]::IsNullOrWhiteSpace($env:WINDOWS_PFX_PASSWORD)) {
-            Write-Host "Skipping Authenticode signing (WINDOWS_PFX_BASE64 / WINDOWS_PFX_PASSWORD secrets not configured)."
-            exit 0
-          }
           $pfxPath = Join-Path $env:RUNNER_TEMP "codesign.pfx"
           [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_PFX_BASE64))
           $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
           if (-not $signtool) { throw "signtool.exe not found on Windows runner" }
           & $signtool sign /f $pfxPath /p $env:WINDOWS_PFX_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 "desktop/dist/SkyLink-Sentinel.exe"
           Remove-Item -Force $pfxPath
+
+      - name: Upload unsigned artifact for SignPath (when SignPath is configured)
+        id: upload_unsigned
+        if: steps.signing.outputs.signpath == 'True' && steps.signing.outputs.pfx != 'True'
+        uses: actions/upload-artifact@v4
+        with:
+          name: SkyLink-Sentinel-unsigned
+          path: desktop/dist/SkyLink-Sentinel.exe
+
+      - name: Optional SignPath Foundation Code Signing
+        if: steps.signing.outputs.signpath == 'True' && steps.signing.outputs.pfx != 'True'
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ secrets.SIGNPATH_ORG_ID }}
+          project-slug: ${{ secrets.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ secrets.SIGNPATH_SIGNING_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.upload_unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: desktop/dist
 
       - name: Generate SHA-256 checksum & package portable ZIP
         shell: pwsh
