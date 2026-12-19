@@ -43,6 +43,7 @@ if (-not $SkipVenv) {
 
 Write-Host "==> 3. Packaging full-weight SkyLink-Sentinel.exe with PyInstaller..."
 $IconPath = Join-Path $DesktopDir "skylink.ico"
+$VersionFile = Join-Path $DesktopDir "version_info.txt"
 $OutDir = Join-Path $FrontendDir "out"
 
 $PyInstallerArgs = @(
@@ -56,6 +57,7 @@ $PyInstallerArgs = @(
     "--workpath", $BuildDir,
     "--specpath", $DesktopDir,
     "--icon", $IconPath,
+    "--version-file", $VersionFile,
     "--paths", $BackendDir,
     "--add-data", "$BackendDir;backend",
     "--add-data", "$OutDir;frontend/out",
