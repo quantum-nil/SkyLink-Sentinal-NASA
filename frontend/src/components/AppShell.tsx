@@ -143,17 +143,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="relative flex min-h-screen flex-col text-slate-100">
-      {/* Ambient liquid-light orbs behind glass chrome & cards */}
+      {/* Precision coordinate grid + orbital horizon rim */}
+      <div className="liquid-grid-overlay" aria-hidden="true" />
+      <div className="liquid-horizon-arc" aria-hidden="true" />
+
+      {/* Drifting atmospheric light pools behind glass chrome & cards */}
       <div
-        className="liquid-orb h-[440px] w-[440px] -top-24 left-12 bg-[#8F00FF]/45"
+        className="liquid-orb liquid-orb-violet h-[520px] w-[520px] -top-40 left-[8%]"
         aria-hidden="true"
       />
       <div
-        className="liquid-orb h-[400px] w-[400px] top-1/3 -right-24 bg-[#000370]/60"
+        className="liquid-orb liquid-orb-navy h-[540px] w-[540px] top-[24%] -right-32"
         aria-hidden="true"
       />
       <div
-        className="liquid-orb h-[360px] w-[360px] -bottom-24 left-1/3 bg-[#B8860B]/25"
+        className="liquid-orb liquid-orb-gold h-[420px] w-[420px] -bottom-28 left-[32%]"
         aria-hidden="true"
       />
 
