@@ -459,13 +459,24 @@ export default function FaultIntelligencePage() {
                 <XAxis dataKey="cause" stroke="#94a3b8" fontSize={10} />
                 <YAxis stroke="#94a3b8" fontSize={11} allowDecimals={false} />
                 <Tooltip
+                  cursor={false}
                   contentStyle={{
-                    backgroundColor: "#000000",
-                    borderColor: "#8F00FF",
+                    backgroundColor: "rgba(0, 0, 0, 0.9)",
+                    borderColor: "rgba(184, 134, 11, 0.55)",
                     color: "#f8fafc",
                   }}
                 />
-                <Bar dataKey="count" name="Events" fill="#8F00FF" radius={[4, 4, 0, 0]} />
+                <Bar
+                  dataKey="count"
+                  name="Events"
+                  fill="#8F00FF"
+                  radius={[4, 4, 0, 0]}
+                  activeBar={{
+                    stroke: "#B8860B",
+                    strokeWidth: 2,
+                    style: { filter: "drop-shadow(0 0 10px rgba(184, 134, 11, 0.85)) drop-shadow(0 0 4px rgba(255, 255, 255, 0.35))" },
+                  }}
+                />
               </BarChart>
             </ResponsiveContainer>
           </div>

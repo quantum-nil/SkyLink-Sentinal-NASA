@@ -415,3 +415,27 @@ textarea {
   outline: 2px solid #B8860B;
   outline-offset: 2px;
 }
+
+/* Recharts dark-glass hover polish (exact palette — eliminates default gray/white cursor slab) */
+.recharts-tooltip-cursor {
+  fill: rgba(184, 134, 11, 0.08) !important;
+  stroke: rgba(184, 134, 11, 0.45) !important;
+}
+
+.recharts-bar-rectangle path {
+  transition: filter 180ms ease, stroke 180ms ease, stroke-width 180ms ease, opacity 180ms ease;
+}
+
+.recharts-active-bar path {
+  stroke: #B8860B;
+  stroke-width: 2;
+  filter: drop-shadow(0 0 10px rgba(184, 134, 11, 0.85)) drop-shadow(0 0 4px rgba(255, 255, 255, 0.3));
+}
+
+.recharts-default-tooltip {
+  border-radius: 0.75rem !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 12px 32px rgba(0, 0, 0, 0.85),
+    0 0 20px -6px rgba(184, 134, 11, 0.45) !important;
+}

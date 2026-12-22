@@ -552,9 +552,10 @@ export default function WeatherIntelligencePage() {
                 <YAxis yAxisId="left" stroke="#94a3b8" fontSize={10} unit=" mm" />
                 <YAxis yAxisId="right" orientation="right" stroke="#94a3b8" fontSize={10} unit="%" />
                 <Tooltip
+                  cursor={false}
                   contentStyle={{
-                    backgroundColor: "#000000",
-                    borderColor: "#8F00FF",
+                    backgroundColor: "rgba(0, 0, 0, 0.9)",
+                    borderColor: "rgba(184, 134, 11, 0.55)",
                     color: "#f8fafc",
                   }}
                 />
@@ -565,6 +566,11 @@ export default function WeatherIntelligencePage() {
                   name="Forecast Rain (mm/h)"
                   fill="#8F00FF"
                   radius={[3, 3, 0, 0]}
+                  activeBar={{
+                    stroke: "#B8860B",
+                    strokeWidth: 2,
+                    style: { filter: "drop-shadow(0 0 10px rgba(184, 134, 11, 0.85)) drop-shadow(0 0 4px rgba(255, 255, 255, 0.35))" },
+                  }}
                 />
                 <Line
                   yAxisId="right"

@@ -759,16 +759,37 @@ export default function FleetPage() {
                 <XAxis dataKey="code" stroke="#cbd5e1" fontSize={12} />
                 <YAxis stroke="#cbd5e1" fontSize={12} />
                 <Tooltip
+                  cursor={false}
                   contentStyle={{
-                    backgroundColor: "rgba(0, 0, 0, 0.88)",
-                    borderColor: "rgba(184, 134, 11, 0.4)",
+                    backgroundColor: "rgba(0, 0, 0, 0.9)",
+                    borderColor: "rgba(184, 134, 11, 0.55)",
                     borderRadius: "0.75rem",
                     color: "#fff",
                   }}
                 />
                 <Legend />
-                <Bar dataKey="elevation" name="Elevation (°)" fill="#8F00FF" radius={[6, 6, 0, 0]} />
-                <Bar dataKey="attenuation" name="Rain Fade (dB)" fill="#B8860B" radius={[6, 6, 0, 0]} />
+                <Bar
+                  dataKey="elevation"
+                  name="Elevation (°)"
+                  fill="#8F00FF"
+                  radius={[6, 6, 0, 0]}
+                  activeBar={{
+                    stroke: "#B8860B",
+                    strokeWidth: 2,
+                    style: { filter: "drop-shadow(0 0 10px rgba(184, 134, 11, 0.85)) drop-shadow(0 0 4px rgba(255, 255, 255, 0.35))" },
+                  }}
+                />
+                <Bar
+                  dataKey="attenuation"
+                  name="Rain Fade (dB)"
+                  fill="#B8860B"
+                  radius={[6, 6, 0, 0]}
+                  activeBar={{
+                    stroke: "#B8860B",
+                    strokeWidth: 2,
+                    style: { filter: "drop-shadow(0 0 10px rgba(184, 134, 11, 0.85)) drop-shadow(0 0 4px rgba(255, 255, 255, 0.35))" },
+                  }}
+                />
               </BarChart>
             </ResponsiveContainer>
           </div>
