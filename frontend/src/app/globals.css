@@ -193,6 +193,11 @@ textarea {
   }
 }
 
+/* Dark theme filter for OpenStreetMap raster tiles */
+.osm-dark-tiles {
+  filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(92%) saturate(85%);
+}
+
 /* Primary Liquid Glass Card — deep obsidian glass with diagonal caustic & masked gradient rim */
 .liquid-glass {
   position: relative;

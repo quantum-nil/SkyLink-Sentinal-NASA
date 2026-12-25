@@ -38,6 +38,18 @@ import {
 } from "@/lib/api";
 import { SkyPolarPlot } from "@/components/SkyPolarPlot";
 
+const OpenStreetMapView = dynamic(
+  () => import("@/components/OpenStreetMapView").then((m) => m.OpenStreetMapView),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-[360px] flex items-center justify-center text-xs text-slate-400">
+        Loading OpenStreetMap...
+      </div>
+    ),
+  }
+);
+
 const EarthGlobe3D = dynamic(
   () => import("@/components/EarthGlobe3D").then((m) => m.EarthGlobe3D),
   {
@@ -89,6 +101,7 @@ export default function MissionControlPage() {
   const [loading, setLoading] = useState(true);
   const [skyViewMode, setSkyViewMode] = useState<"2D" | "3D">("3D");
   const [chartsMode, setChartsMode] = useState<"2D" | "3D">("3D");
+  const [mapMode, setMapMode] = useState<"OSM" | "3D">("OSM");
   const [constellationMode, setConstellationMode] = useState<boolean>(false);
   const [constellationData, setConstellationData] = useState<ConstellationResponse | null>(null);
   const [wsConnected, setWsConnected] = useState<boolean>(false);
@@ -736,14 +749,35 @@ export default function MissionControlPage() {
         </section>
       )}
 
-      {/* Interactive 3D Orbital Globe & Constellation Mode */}
+      {/* Interactive OpenStreetMap / 3D Orbital Globe & Constellation Mode */}
       <section className="rounded-xl liquid-glass p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-semibold text-white flex items-center gap-2">
             <Globe className="h-4 w-4 text-[#B8860B]" aria-hidden="true" />
-            3D Orbital Globe &amp; {constellationMode ? "LEO Constellation" : "Coverage Footprint"}
+            {mapMode === "OSM" ? "OpenStreetMap" : "3D Orbital Globe"} &amp;{" "}
+            {constellationMode ? "LEO Constellation" : "Coverage Footprint"}
           </h2>
-          <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-300">
+          <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-300">
+            <div className="inline-flex rounded-full border border-white/15 bg-black/30 p-0.5 text-[11px]">
+              <button
+                type="button"
+                onClick={() => setMapMode("OSM")}
+                className={`rounded-full px-2.5 py-0.5 font-semibold transition-colors ${
+                  mapMode === "OSM" ? "bg-[#8F00FF] text-white" : "text-slate-300"
+                }`}
+              >
+                OpenStreetMap
+              </button>
+              <button
+                type="button"
+                onClick={() => setMapMode("3D")}
+                className={`rounded-full px-2.5 py-0.5 font-semibold transition-colors ${
+                  mapMode === "3D" ? "bg-[#8F00FF] text-white" : "text-slate-300"
+                }`}
+              >
+                3D Globe
+              </button>
+            </div>
             <div className="inline-flex rounded-full border border-white/15 bg-black/30 p-0.5 text-[11px]">
               <button
                 type="button"
@@ -775,12 +809,21 @@ export default function MissionControlPage() {
           </div>
         )}
 
-        <EarthGlobe3D
-          trackData={displayTrackData}
-          constellationData={constellationData}
-          constellationMode={constellationMode}
-          visible={displayVisible}
-        />
+        {mapMode === "OSM" ? (
+          <OpenStreetMapView
+            trackData={displayTrackData}
+            constellationData={constellationData}
+            constellationMode={constellationMode}
+            visible={displayVisible}
+          />
+        ) : (
+          <EarthGlobe3D
+            trackData={displayTrackData}
+            constellationData={constellationData}
+            constellationMode={constellationMode}
+            visible={displayVisible}
+          />
+        )}
       </section>
 
       {/* Live Charts (2D / 3D Toggle) */}
