@@ -198,6 +198,11 @@ textarea {
   filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(92%) saturate(85%);
 }
 
+/* Keep Leaflet attribution cleanly above the bottom status bar */
+.leaflet-container .leaflet-bottom.leaflet-right {
+  bottom: 32px;
+}
+
 /* Primary Liquid Glass Card — deep obsidian glass with diagonal caustic & masked gradient rim */
 .liquid-glass {
   position: relative;
